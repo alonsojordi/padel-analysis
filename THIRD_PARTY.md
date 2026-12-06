@@ -1,10 +1,59 @@
 # Componentes de terceros
 
-Registra aquí cada dependencia y cada peso de modelo antes de usarlo. Comprueba la licencia en su fuente oficial (repositorio o PyPI), no en copias.
+Registra aquí cada dependencia y cada peso de modelo antes de usarlo. Comprueba la licencia en su fuente oficial (repositorio o PyPI), no en copias. Incluye las dependencias transitivas que resuelve `uv.lock`.
+
+## Dependencias de ejecución
+Se distribuyen con la aplicación. Solo licencias permitidas en `CLAUDE.md`.
 
 | Componente | Versión | Licencia | Fuente | Uso | Verificado |
 |---|---|---|---|---|---|
-| _ejemplo: rfdetr_ | _x.y.z_ | _Apache-2.0_ | _https://github.com/roboflow/rf-detr_ | _detección de jugadores (tamaños N/S/M/L)_ | _fecha_ |
+| pydantic | 2.14.4 | MIT | https://github.com/pydantic/pydantic | Esquemas de datos y validación de `padel.toml` | 6 dic 2026 |
+| pydantic-core | 2.50.5 | MIT | https://github.com/pydantic/pydantic/tree/main/pydantic-core | Dependencia de pydantic | 6 dic 2026 |
+| annotated-types | 0.8.0 | MIT | https://github.com/annotated-types/annotated-types | Dependencia de pydantic | 6 dic 2026 |
+| typing-inspection | 0.4.5 | MIT | https://github.com/pydantic/typing-inspection | Dependencia de pydantic | 6 dic 2026 |
+| typing-extensions | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions | Dependencia de pydantic | 6 dic 2026 |
+| typer | 0.29.3 | MIT | https://github.com/fastapi/typer | CLI | 6 dic 2026 |
+| annotated-doc | 0.0.7 | MIT | https://github.com/fastapi/annotated-doc | Dependencia de typer | 6 dic 2026 |
+| rich | 15.0.0 | MIT | https://github.com/Textualize/rich | Dependencia de typer (salida de consola) | 6 dic 2026 |
+| markdown-it-py | 4.3.0 | MIT | https://github.com/executablebooks/markdown-it-py | Dependencia de rich | 6 dic 2026 |
+| mdurl | 0.1.2 | MIT | https://github.com/executablebooks/mdurl | Dependencia de markdown-it-py | 6 dic 2026 |
+| pygments | 2.21.0 | BSD-2-Clause | https://github.com/pygments/pygments | Dependencia de rich | 6 dic 2026 |
+| shellingham | 1.5.4 | ISC | https://github.com/sarugaku/shellingham | Dependencia de typer | 6 dic 2026 |
+| colorama | 0.4.6 | BSD-3-Clause | https://github.com/tartley/colorama | Dependencia de typer y pytest en Windows | 6 dic 2026 |
+
+## Herramientas solo de desarrollo
+No se distribuyen con la aplicación. Además de las licencias permitidas, aquí se acepta **MPL-2.0** (decisión del 6 dic 2026, ver `CLAUDE.md`).
+
+| Componente | Versión | Licencia | Fuente | Uso | Verificado |
+|---|---|---|---|---|---|
+| uv / uv_build | 0.11 / 0.13 | MIT OR Apache-2.0 | https://github.com/astral-sh/uv | Entorno, dependencias y backend de construcción | 6 dic 2026 |
+| ruff | 0.17.6 | MIT | https://github.com/astral-sh/ruff | Lint y formato | 6 dic 2026 |
+| mypy | 2.4.1 | MIT | https://github.com/python/mypy | Tipos (`--strict`) | 6 dic 2026 |
+| mypy-extensions | 1.2.0 | MIT | https://github.com/python/mypy_extensions | Dependencia de mypy | 6 dic 2026 |
+| librt | 0.17.0 | MIT | https://pypi.org/project/librt/ | Dependencia de mypy | 6 dic 2026 |
+| ast-serialize | 0.13.1 | MIT | https://pypi.org/project/ast-serialize/ | Dependencia de mypy | 6 dic 2026 |
+| pathspec | 1.1.1 | **MPL-2.0** | https://github.com/cpburnz/python-pathspec | Dependencia de mypy | 6 dic 2026 |
+| pytest | 9.2.0 | MIT | https://github.com/pytest-dev/pytest | Tests | 6 dic 2026 |
+| pluggy | 1.7.0 | MIT | https://github.com/pytest-dev/pluggy | Dependencia de pytest | 6 dic 2026 |
+| iniconfig | 2.3.1 | MIT | https://github.com/pytest-dev/iniconfig | Dependencia de pytest | 6 dic 2026 |
+| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging | Dependencia de pytest | 6 dic 2026 |
+
+## Herramientas externas (no enlazadas)
+| Componente | Licencia | Fuente | Uso |
+|---|---|---|---|
+| FFmpeg / ffprobe | LGPL-2.1+ (binario externo en el PATH) | https://ffmpeg.org/legal.html | Metadatos, proxies y clips (desde T-10) |
+
+## Acciones de GitHub (CI)
+| Acción | Versión (SHA fijado en el workflow) | Licencia | Fuente |
+|---|---|---|---|
+| actions/checkout | v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`) | MIT | https://github.com/actions/checkout |
+| astral-sh/setup-uv | v10.4.2 (`36300bab3f61b84e19f32b6bd26b7897f3c7e951`) | MIT | https://github.com/astral-sh/setup-uv |
+
+## Pesos de modelos
+Ver el registro en `src/padel/models/registry.py`. Cada peso se añade aquí también.
+
+| Peso | Versión | Licencia | Fuente | Uso | Verificado |
+|---|---|---|---|---|---|
 
 ## Datos
 | Dataset | Licencia | Atribución requerida |
