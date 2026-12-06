@@ -1,0 +1,253 @@
+"""Stage ``track``: keep four fixed identities (J1-J4) alive across the sampled frames.
+
+There are always exactly four players, so instead of a general multi-object tracker we match the
+people found in each sample to four known identities with a motion model (constant velocity) and
+an exhaustive assignment (at most 4 identities x 8 candidates, so it is cheap and exact).
+
+Identities are given automatically at the first sample with two players on each half of the
+court: J1 near-left, J2 near-right, J3 far-left, J4 far-right (as seen by the camera). They are
+labels only: no appearance, face or biometric data is used. If play stops and the players are
+lost for a while, identities are given again and an identity break is recorded.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections.abc import Sequence
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+NET_Y = 10.0
+PLAYER_IDS = ("J1", "J2", "J3", "J4")
+MAX_SPEED_MPS = 8.0  # faster than any player: used to gate matches
+BASE_GATE_M = 1.2
+MAX_GATE_M = 12.0
+DUPLICATE_M = 0.7  # two detections closer than this are the same person (tile overlap)
+MAX_CANDIDATES = 8
+LOST_RESET_S = 8.0  # identities lost this long (3 or more of them) are given again
+CROSSING_M = 1.5  # two identities closer than this may be swapped
+AMBIGUOUS_M = 1.0  # a second candidate this close to the match makes it doubtful
+VELOCITY_SMOOTHING = 0.5
+
+State = Literal["seen", "predicted", "unset"]
+
+
+class Candidate(BaseModel):
+    """A person found on the court: feet in metres plus the image box."""
+
+    model_config = ConfigDict(frozen=True)
+
+    x: float
+    y: float
+    score: float
+    box: tuple[float, float, float, float]
+
+
+class PlayerState(BaseModel):
+    """What we know about one identity at one sample."""
+
+    model_config = ConfigDict(frozen=True)
+
+    player_id: str
+    state: State
+    x: float | None = None
+    y: float | None = None
+    box: tuple[float, float, float, float] | None = None
+    doubtful: bool = False
+
+
+class Frame(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    t: float
+    players: list[PlayerState]
+
+
+class TrackResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    frames: list[Frame]
+    identity_breaks: list[float]  # times (s) where identities were given again
+
+
+def merge_duplicates(candidates: Sequence[Candidate]) -> list[Candidate]:
+    """Court-space NMS: keep the best-scoring candidate among those closer than DUPLICATE_M."""
+    kept: list[Candidate] = []
+    for cand in sorted(candidates, key=lambda c: -c.score):
+        if all(math.hypot(cand.x - k.x, cand.y - k.y) >= DUPLICATE_M for k in kept):
+            kept.append(cand)
+    return kept[:MAX_CANDIDATES]
+
+
+def initial_assignment(candidates: Sequence[Candidate]) -> dict[str, Candidate] | None:
+    """Give J1-J4 if there are two people on each half; ``None`` otherwise."""
+    near = sorted((c for c in candidates if c.y < NET_Y), key=lambda c: -c.score)[:2]
+    far = sorted((c for c in candidates if c.y >= NET_Y), key=lambda c: -c.score)[:2]
+    if len(near) < 2 or len(far) < 2:
+        return None
+    n_left, n_right = sorted(near, key=lambda c: c.x)
+    f_left, f_right = sorted(far, key=lambda c: c.x)
+    return {"J1": n_left, "J2": n_right, "J3": f_left, "J4": f_right}
+
+
+class _Track:
+    """Motion state of one identity."""
+
+    def __init__(self, x: float, y: float, t: float) -> None:
+        self.x, self.y = x, y
+        self.vx = self.vy = 0.0
+        self.t_seen = t
+        self.t_update = t
+        self.matched_once = False
+
+    def predict(self, t: float) -> tuple[float, float]:
+        dt = min(t - self.t_update, 1.0)
+        return self.x + self.vx * dt, self.y + self.vy * dt
+
+    def gate(self, t: float) -> float:
+        gap = t - self.t_seen
+        return min(BASE_GATE_M + MAX_SPEED_MPS * gap, MAX_GATE_M)
+
+    def update(self, cand: Candidate, t: float) -> None:
+        dt = max(t - self.t_seen, 1e-3)
+        if dt <= 1.0:
+            vx, vy = (cand.x - self.x) / dt, (cand.y - self.y) / dt
+            self.vx += VELOCITY_SMOOTHING * (vx - self.vx)
+            self.vy += VELOCITY_SMOOTHING * (vy - self.vy)
+        else:
+            self.vx = self.vy = 0.0
+        self.x, self.y = cand.x, cand.y
+        self.t_seen = self.t_update = t
+        self.matched_once = True
+
+    def coast(self, t: float) -> None:
+        self.x, self.y = self.predict(t)
+        self.vx *= 0.8
+        self.vy *= 0.8
+        self.t_update = t
+
+
+def best_assignment(costs: list[list[float]], gates: list[float]) -> list[int | None]:
+    """For each identity, the index of its candidate (or ``None``), minimising total cost.
+
+    A pair is allowed only if its cost is within the identity's gate. Unmatched identities cost
+    their gate, so matching as many as possible is preferred when it is cheap enough.
+    """
+    n_ids = len(costs)
+    n_cands = len(costs[0]) if costs else 0
+    best: tuple[float, tuple[int | None, ...]] = (math.inf, (None,) * n_ids)
+    options = [[None, *range(n_cands)] for _ in range(n_ids)]
+    for combo in itertools.product(*options):
+        used = [c for c in combo if c is not None]
+        if len(used) != len(set(used)):
+            continue
+        total = 0.0
+        valid = True
+        for i, c in enumerate(combo):
+            if c is None:
+                total += gates[i]
+            elif costs[i][c] > gates[i]:
+                valid = False
+                break
+            else:
+                total += costs[i][c]
+        if valid and total < best[0]:
+            best = (total, combo)
+    return list(best[1])
+
+
+def track_players(samples: Sequence[tuple[float, Sequence[Candidate]]]) -> TrackResult:
+    """Run the identity tracker over ``(time, candidates)`` samples in time order."""
+    tracks: dict[str, _Track] = {}
+    frames: list[Frame] = []
+    breaks: list[float] = []
+    ever_set = False
+    for t, raw in samples:
+        cands = merge_duplicates(raw)
+        if not tracks:
+            first = initial_assignment(cands)
+            if first is None:
+                frames.append(
+                    Frame(
+                        t=t, players=[PlayerState(player_id=p, state="unset") for p in PLAYER_IDS]
+                    )
+                )
+                continue
+            tracks = {pid: _Track(c.x, c.y, t) for pid, c in first.items()}
+            if ever_set:
+                breaks.append(t)
+            ever_set = True
+            frames.append(
+                Frame(
+                    t=t,
+                    players=[
+                        PlayerState(
+                            player_id=pid,
+                            state="seen",
+                            x=c.x,
+                            y=c.y,
+                            box=c.box,
+                            doubtful=bool(breaks) and breaks[-1] == t,
+                        )
+                        for pid, c in first.items()
+                    ],
+                )
+            )
+            continue
+
+        ids = list(PLAYER_IDS)
+        preds = {pid: tracks[pid].predict(t) for pid in ids}
+        gates = [tracks[pid].gate(t) for pid in ids]
+        costs = [
+            [math.hypot(c.x - preds[pid][0], c.y - preds[pid][1]) for c in cands] for pid in ids
+        ]
+        if not cands:
+            choice: list[int | None] = [None] * len(ids)
+        else:
+            choice = best_assignment(costs, gates)
+
+        players: list[PlayerState] = []
+        for i, pid in enumerate(ids):
+            trk = tracks[pid]
+            idx = choice[i]
+            if idx is None:
+                trk.coast(t)
+                players.append(
+                    PlayerState(player_id=pid, state="predicted", x=trk.x, y=trk.y, doubtful=False)
+                )
+                continue
+            cand = cands[idx]
+            doubtful = costs[i][idx] > 0.5 * gates[i] or any(
+                j != idx and math.hypot(cands[j].x - cand.x, cands[j].y - cand.y) < AMBIGUOUS_M
+                for j in range(len(cands))
+            )
+            trk.update(cand, t)
+            players.append(
+                PlayerState(
+                    player_id=pid, state="seen", x=cand.x, y=cand.y, box=cand.box, doubtful=doubtful
+                )
+            )
+        # Identities that cross (close together) may have been swapped: mark them doubtful.
+        positions = {
+            p.player_id: (p.x, p.y) for p in players if p.x is not None and p.y is not None
+        }
+        close = {
+            a
+            for a, b in itertools.combinations(positions, 2)
+            if math.dist(positions[a], positions[b]) < CROSSING_M
+        } | {
+            b
+            for a, b in itertools.combinations(positions, 2)
+            if math.dist(positions[a], positions[b]) < CROSSING_M
+        }
+        players = [
+            p.model_copy(update={"doubtful": True}) if p.player_id in close else p for p in players
+        ]
+        frames.append(Frame(t=t, players=players))
+
+        lost = sum(1 for pid in ids if t - tracks[pid].t_seen > LOST_RESET_S)
+        if lost >= 3:
+            tracks = {}
+    return TrackResult(frames=frames, identity_breaks=breaks)

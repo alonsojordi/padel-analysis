@@ -222,3 +222,15 @@ def detect_tiled(
     boxes = [[d.x1, d.y1, d.x2 - d.x1, d.y2 - d.y1] for d in found]
     picked = cv2.dnn.NMSBoxes(boxes, [d.score for d in found], 0.0, iou)
     return [found[i] for i in np.asarray(picked).reshape(-1)]
+
+
+def open_detector(path: Path, kind: Kind, threads: int = 0) -> OnnxDetector:
+    """Open an ONNX model file; the input size is read from the file itself."""
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = threads
+    session = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    shape = session.get_inputs()[0].shape
+    size = shape[2] if isinstance(shape[2], int) else 640
+    return OnnxDetector(path, kind, size, session=session)

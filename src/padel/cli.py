@@ -291,6 +291,96 @@ def bench(
     typer.echo(f"Detalle e imágenes: {match_dir / 'bench'}")
 
 
+@app.command()
+def process(
+    match: Annotated[str, typer.Argument(help="Partido calibrado (nombre de su carpeta).")],
+    debug_video: Annotated[
+        bool,
+        typer.Option("--video-depuracion", help="Crea un vídeo con cajas e identidades."),
+    ] = False,
+    config: ConfigOption = None,
+) -> None:
+    """Detecta a los jugadores y les da una identidad (J1 a J4): detecta y sigue (T-21)."""
+    from padel.court.calibration import load_calibration
+    from padel.players.debug_video import write_debug_video
+    from padel.players.detect_stage import DetectSettings, run_detect
+    from padel.players.track_stage import run_track
+    from padel.vision.detector import open_detector
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    calibration = load_calibration(match_dir) if info else None
+    if info is None or calibration is None:
+        typer.echo("Importa y calibra antes el partido: padel ingest y padel calibrate", err=True)
+        raise typer.Exit(code=1)
+    model_file = settings.paths.models_dir / "rfdetr-nano.onnx"
+    if not model_file.is_file():
+        typer.echo("Falta el detector (rfdetr-nano.onnx). Ver scripts/export_rfdetr.py", err=True)
+        raise typer.Exit(code=1)
+    proc = settings.processing
+    detect_settings = DetectSettings(
+        detector="rfdetr-nano",
+        tiled=True,
+        player_fps=proc.player_fps,
+        chunk_seconds=proc.chunk_seconds,
+        source_fps=info.proxy.fps,
+        proxy_digest=info.proxy.digest,
+    )
+    proxy = match_dir / info.proxy.file
+    detector = open_detector(model_file, "rfdetr", proc.threads)
+    with progress_bar("Buscando jugadores") as report:
+        run_detect(match_dir, proxy, calibration.homography, detector, detect_settings, report)
+    tracks = run_track(match_dir, calibration.homography)
+    typer.echo(f"Tramos de juego encontrados: {len(tracks.segments)}")
+    for seg in tracks.segments:
+        typer.echo(
+            f"  {seg.start / 60:5.1f} - {seg.end / 60:5.1f} min "
+            f"(vistos {seg.seen_fraction:.0%}, dudosos {seg.doubtful_fraction:.0%})"
+        )
+    typer.echo(f"Cambios de identidad (pausas largas): {len(tracks.result.identity_breaks)}")
+    if debug_video:
+        with progress_bar("Creando vídeo de depuración") as report:
+            path = write_debug_video(
+                match_dir, proxy, tracks.result.frames, tracks.segments, info.proxy.fps, report
+            )
+        typer.echo(f"Vídeo de depuración: {path}")
+
+
+@app.command("eval")
+def eval_cmd(
+    match: Annotated[str, typer.Argument(help="Partido procesado.")],
+    sample: Annotated[
+        bool, typer.Option("--muestra", help="Genera 20 imágenes para comprobar identidades.")
+    ] = False,
+    config: ConfigOption = None,
+) -> None:
+    """Comprueba las identidades: genera la muestra o calcula el acierto del CSV rellenado."""
+    from padel.players.identity_eval import CHECKS_FILE, export_samples, score_checks
+    from padel.players.track_stage import load_tracks
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    tracks = load_tracks(match_dir) if info else None
+    if info is None or tracks is None:
+        typer.echo("Procesa antes el partido: padel process", err=True)
+        raise typer.Exit(code=1)
+    if sample:
+        path = export_samples(match_dir, match_dir / info.proxy.file, tracks, info.proxy.fps)
+        typer.echo(f"Imágenes y plantilla en: {path.parent}")
+        return
+    csv_path = match_dir / CHECKS_FILE
+    if not csv_path.is_file():
+        typer.echo("No hay plantilla. Usa: padel eval PARTIDO --muestra", err=True)
+        raise typer.Exit(code=1)
+    correct, judged = score_checks(csv_path)
+    if judged == 0:
+        typer.echo("La plantilla está vacía (ok / mal / no_visible por jugador).")
+        return
+    typer.echo(f"Identidades correctas: {correct} de {judged} ({correct / judged:.0%})")
+
+
 def main() -> None:
     """Entry point used by ``python -m padel``."""
     app()
