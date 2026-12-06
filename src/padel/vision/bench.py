@@ -19,7 +19,7 @@ from padel.vision.detector import (
     Kind,
     OnnxDetector,
     PlayerDetector,
-    detect_in_region,
+    detect_tiled,
 )
 
 ProgressFn = Callable[[int, int], None]
@@ -37,7 +37,7 @@ class BenchModel(BaseModel):
 
     name: str
     kind: Kind
-    filename: str
+    path: Path
 
 
 class VariantResult(BaseModel):
@@ -56,6 +56,7 @@ class VariantResult(BaseModel):
     frames_with_at_least_4: float
     frames_far_pair_missing: float  # fraction with fewer than two on the far half
     frames_near_pair_missing: float
+    mean_confident_outside_court: float  # persons seen but with feet outside the mask
 
 
 class BenchReport(BaseModel):
@@ -138,7 +139,7 @@ def evaluate(
     frames: list[Image],
     mask: Image,
     homography: Homography,
-    crop_scale: float | None = None,
+    tiled: bool = False,
     progress: ProgressFn | None = None,
 ) -> tuple[VariantResult, list[list[Detection]]]:
     """Run ``detector`` on every frame, timing each call."""
@@ -146,16 +147,15 @@ def evaluate(
     times: list[float] = []
     counts: list[int] = []
     far_missing = near_missing = 0
+    outside = 0
     all_dets: list[list[Detection]] = []
     for n, frame in enumerate(frames, start=1):
         start = time.perf_counter()
-        if crop_scale is None:
-            dets = detector.detect(frame)
-        else:
-            dets = detect_in_region(detector, frame, region, crop_scale)
+        dets = detect_tiled(detector, frame, region) if tiled else detector.detect(frame)
         times.append((time.perf_counter() - start) * 1000)
         inside, far, near = players_on_court(dets, mask, homography)
         counts.append(len(inside))
+        outside += sum(d.score >= MIN_SCORE_COUNTED for d in dets) - len(inside)
         far_missing += far < 2
         near_missing += near < 2
         all_dets.append(dets)
@@ -174,6 +174,7 @@ def evaluate(
         frames_with_at_least_4=sum(c >= 4 for c in counts) / total,
         frames_far_pair_missing=far_missing / total,
         frames_near_pair_missing=near_missing / total,
+        mean_confident_outside_court=outside / total,
     )
     return result, all_dets
 
@@ -187,7 +188,11 @@ def draw_detections(frame: Image, detections: list[Detection], mask: Image) -> I
         if d.score < MIN_SCORE_COUNTED:
             continue
         p1, p2 = (round(d.x1), round(d.y1)), (round(d.x2), round(d.y2))
-        cv2.rectangle(out, p1, p2, (0, 255, 0), 2)
+        fx, fy = d.foot
+        px, py = round(fx), round(min(fy, out.shape[0] - 1))
+        in_court = 0 <= px < out.shape[1] and mask[py, px] != 0
+        color = (0, 255, 0) if in_court else (0, 0, 255)  # green: counted, red: outside
+        cv2.rectangle(out, p1, p2, color, 2)
         cv2.putText(
             out,
             f"{d.score:.2f}",
@@ -200,18 +205,16 @@ def draw_detections(frame: Image, detections: list[Detection], mask: Image) -> I
     return out
 
 
-def make_detector(model: BenchModel, models_dir: Path, threads: int) -> OnnxDetector:
+def make_detector(model: BenchModel, threads: int) -> OnnxDetector:
     """Open a model file; the input size is read from the ONNX file itself."""
     import onnxruntime as ort  # type: ignore[import-untyped]
 
     options = ort.SessionOptions()
     options.intra_op_num_threads = threads
-    session = ort.InferenceSession(
-        str(models_dir / model.filename), options, providers=["CPUExecutionProvider"]
-    )
+    session = ort.InferenceSession(str(model.path), options, providers=["CPUExecutionProvider"])
     shape = session.get_inputs()[0].shape
     size = shape[2] if isinstance(shape[2], int) else 640
-    return OnnxDetector(models_dir / model.filename, model.kind, size, session=session)
+    return OnnxDetector(model.path, model.kind, size, session=session)
 
 
 def run_bench(
@@ -219,11 +222,9 @@ def run_bench(
     proxy: Path,
     homography: Homography,
     models: list[BenchModel],
-    models_dir: Path,
     frame_count: int = 200,
     threads: int = 0,
-    variants: tuple[str, ...] = ("completo", "recorte"),
-    crop_scale: float = 1.5,
+    variants: tuple[str, ...] = ("completo", "mosaicos"),
     progress: ProgressFn | None = None,
 ) -> BenchReport:
     """Benchmark every model; write ``bench/bench.json`` and a few annotated frames."""
@@ -243,7 +244,7 @@ def run_bench(
 
     results: list[VariantResult] = []
     for model in models:
-        detector = make_detector(model, models_dir, threads)
+        detector = make_detector(model, threads)
         (out_dir / f"{model.name}.io.txt").write_text(detector.describe(), encoding="utf-8")
         for variant in variants:
             result, dets = evaluate(
@@ -253,7 +254,7 @@ def run_bench(
                 frames,
                 mask,
                 homography,
-                crop_scale=crop_scale if variant == "recorte" else None,
+                tiled=variant == "mosaicos",
                 progress=tick,
             )
             results.append(result)

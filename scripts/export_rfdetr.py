@@ -3,7 +3,7 @@
 Needs ``rfdetr`` (Apache-2.0) and PyTorch in a SEPARATE environment, never in the project one:
 
     uv venv C:\\padel\\export-venv
-    uv pip install --python C:\\padel\\export-venv rfdetr
+    uv pip install --python C:\\padel\\export-venv "rfdetr[onnx]"
     C:\\padel\\export-venv\\Scripts\\python scripts\\export_rfdetr.py C:\\padel\\models
 
 The weights are downloaded by the ``rfdetr`` package itself (this is an explicit, manual step).

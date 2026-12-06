@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from padel import __version__
@@ -37,7 +38,8 @@ def test_config_check_missing_file(tmp_path: Path) -> None:
     assert result.exit_code == 1
 
 
-def test_models_list_empty_registry() -> None:
+def test_models_list_empty_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("padel.cli.REGISTRY", ())
     result = runner.invoke(app, ["models", "list"])
     assert result.exit_code == 0
     assert "vacío" in result.output

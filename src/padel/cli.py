@@ -13,7 +13,7 @@ from padel.config import ConfigError, Settings, load_settings, missing_dirs
 from padel.core.match import MATCH_FILE, ingest, list_videos, load_match
 from padel.court.calibration import run_calibration
 from padel.court.homography import CalibrationError
-from padel.models.download import DownloadError, download, is_installed
+from padel.models.download import DownloadError, download, is_installed, model_path
 from padel.models.registry import REGISTRY, ModelSpec
 from padel.video.probe import ProbeError, ToolMissingError
 from padel.video.proxy import ProxyError, ProxySettings
@@ -259,11 +259,12 @@ def bench(
         typer.echo("Importa y calibra antes el partido: padel ingest y padel calibrate", err=True)
         raise typer.Exit(code=1)
     models_dir = settings.paths.models_dir
-    models = [
-        BenchModel(name=n, kind=k, filename=f)
-        for n, k, f in BENCH_MODELS
-        if (models_dir / f).is_file()
-    ]
+    models = []
+    for name, kind, filename in BENCH_MODELS:
+        spec = next((m for m in REGISTRY if m.name == name), None)
+        path = model_path(spec, models_dir) if spec else models_dir / filename
+        if path.is_file():
+            models.append(BenchModel(name=name, kind=kind, path=path))
     if not models:
         typer.echo("No hay modelos en la carpeta de modelos (archivos .onnx).", err=True)
         raise typer.Exit(code=1)
@@ -273,7 +274,6 @@ def bench(
             match_dir / info.proxy.file,
             calibration.homography,
             models,
-            models_dir,
             frame_count=frames,
             threads=threads,
             progress=report,

@@ -191,27 +191,34 @@ def _split_rfdetr(outputs: Sequence[Any]) -> tuple[FloatArray, FloatArray]:
     return arrays[0], arrays[1]
 
 
-def detect_in_region(
+def detect_tiled(
     detector: PlayerDetector,
     frame: Image,
     region: tuple[int, int, int, int],
-    scale: float = 1.0,
+    columns: int = 2,
+    overlap: float = 0.15,
+    iou: float = 0.5,
 ) -> list[Detection]:
-    """Run the detector on a crop ``(x1, y1, x2, y2)`` (optionally upscaled) and map back."""
+    """Run the detector on side-by-side tiles of ``region`` (no upscaling) and merge them.
+
+    Each tile is narrower than the frame, so the model's fixed input shrinks the image less
+    and distant players keep more pixels. Duplicates in the overlap are removed with NMS.
+    """
     x1, y1, x2, y2 = region
-    crop: Image = frame[y1:y2, x1:x2]
-    if scale != 1.0:
-        crop = np.asarray(
-            cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC),
-            dtype=np.uint8,
+    width = x2 - x1
+    tile = width / (columns - (columns - 1) * overlap)
+    step = tile * (1 - overlap)
+    found: list[Detection] = []
+    for c in range(columns):
+        left = round(x1 + c * step)
+        right = min(round(left + tile), x2)
+        crop: Image = frame[y1:y2, left:right]
+        found.extend(
+            Detection(x1=d.x1 + left, y1=d.y1 + y1, x2=d.x2 + left, y2=d.y2 + y1, score=d.score)
+            for d in detector.detect(crop)
         )
-    return [
-        Detection(
-            x1=d.x1 / scale + x1,
-            y1=d.y1 / scale + y1,
-            x2=d.x2 / scale + x1,
-            y2=d.y2 / scale + y1,
-            score=d.score,
-        )
-        for d in detector.detect(crop)
-    ]
+    if len(found) < 2:
+        return found
+    boxes = [[d.x1, d.y1, d.x2 - d.x1, d.y2 - d.y1] for d in found]
+    picked = cv2.dnn.NMSBoxes(boxes, [d.score for d in found], 0.0, iou)
+    return [found[i] for i in np.asarray(picked).reshape(-1)]

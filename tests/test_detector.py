@@ -12,7 +12,7 @@ from padel.vision.bench import court_region, evaluate, players_on_court
 from padel.vision.detector import (
     Detection,
     OnnxDetector,
-    detect_in_region,
+    detect_tiled,
     letterbox,
     postprocess_rfdetr,
     postprocess_yolox,
@@ -106,12 +106,34 @@ class FixedDetector:
         return self.dets
 
 
-def test_detect_in_region_maps_boxes_back() -> None:
-    inner = FixedDetector([Detection(x1=20, y1=40, x2=60, y2=100, score=0.9)])
+def test_detect_tiled_maps_boxes_back() -> None:
+    class PerTile:
+        """Reports one person at the tile's local x=50..90 whatever the tile is."""
+
+        def detect(self, frame: Any) -> list[Detection]:
+            return [Detection(x1=50, y1=10, x2=90, y2=100, score=0.9)]
+
     frame = np.zeros((300, 400, 3), dtype=np.uint8)
-    dets = detect_in_region(inner, frame, (100, 50, 300, 250), scale=2.0)
-    assert inner.seen_shape[:2] == (400, 400)
-    assert (dets[0].x1, dets[0].y1, dets[0].x2, dets[0].y2) == (110, 70, 130, 100)
+    dets = detect_tiled(PerTile(), frame, (0, 50, 400, 250), columns=2, overlap=0.15)
+    assert len(dets) == 2
+    xs = sorted(d.x1 for d in dets)
+    assert xs[0] == 50
+    assert xs[1] > 150
+    assert all(d.y1 == 60 and d.y2 == 150 for d in dets)
+
+
+def test_detect_tiled_removes_duplicates_in_overlap() -> None:
+    class Overlap:
+        calls = 0
+
+        def detect(self, frame: Any) -> list[Detection]:
+            Overlap.calls += 1
+            left = 0 if Overlap.calls == 1 else 184  # second tile starts at x=184
+            return [Detection(x1=300 - left, y1=10, x2=340 - left, y2=90, score=0.9)]
+
+    frame = np.zeros((200, 400, 3), dtype=np.uint8)
+    dets = detect_tiled(Overlap(), frame, (0, 0, 400, 200), columns=2, overlap=0.15)
+    assert len(dets) == 1
 
 
 def _homography() -> Homography:
