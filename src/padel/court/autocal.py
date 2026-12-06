@@ -245,7 +245,10 @@ def detect_lines(
         raise AutoCalibrationError("No se encuentra la línea de saque cercana.")
     found["near_service"] = near
 
-    vertical = segs[np.abs(angles - 90) <= 25]
+    # The centre line is short on screen (~130 px for a low camera): looser length limit.
+    short = _segments(on_grass, min_len=max(40, h // 10))
+    short_angles = np.array([_angle_deg(q) for q in short]) if len(short) else np.zeros(0)
+    vertical = short[np.abs(short_angles - 90) <= 25] if len(short) else short
     centre: DetectedLine | None = None
     if len(vertical):
         lows = np.maximum(vertical[:, 1], vertical[:, 3])
