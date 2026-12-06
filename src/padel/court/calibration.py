@@ -273,6 +273,10 @@ def run_calibration(
                 overlay=overlay,
                 message=f"{reason}; revisa la imagen o calibra a mano con --manual",
             )
+        if force:
+            # The user asked to redo it: do not leave an old result that looks current.
+            for stale in (CALIBRATION_FILE, OVERLAY_FILE):
+                (match_dir / stale).unlink(missing_ok=True)
         return CalibrationOutcome(
             calibration=None, created=False, overlay=None, message=f"{reason}; usa --manual"
         )
