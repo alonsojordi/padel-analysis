@@ -31,3 +31,6 @@ Calibración de pista (error de reproyección de los 4 clics: 0,4-2,9 px; cámar
 - Línea de saque cercana y central automáticas: 3 de 3 (≤ 5 px).
 - Semiautomática (4 clics): 3 de 3, líneas dentro de ~5 px. Ver ADR 0003.
 - Limitación: la mitad lejana está comprimida (1 px en el fondo = 0,2-0,4 m); las esquinas cercanas quedan fuera de imagen.
+
+### Iteración 2 — banco de detectores (7 dic 2026)
+200 fotogramas por partido, 3 partidos, portátil sin GPU. Tabla y decisión completas en el ADR 0004. Resumen: RF-DETR Nano con mosaicos (≈ 0,4 s/foto, falta la pareja lejana en ~12 % de fotogramas) como detector por defecto; RF-DETR Nano a imagen completa (≈ 0,23 s) como alternativa rápida. Hallazgos: el recorte ampliado no ayuda (el modelo reduce igual la imagen); los mosaicos sí; en 22-25 % de fotogramas faltan los jugadores cercanos por estar cortados por el borde o tapados por los postes.

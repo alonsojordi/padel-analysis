@@ -13,7 +13,7 @@ from padel.config import ConfigError, Settings, load_settings, missing_dirs
 from padel.core.match import MATCH_FILE, ingest, list_videos, load_match
 from padel.court.calibration import run_calibration
 from padel.court.homography import CalibrationError
-from padel.models.download import DownloadError, download, is_installed
+from padel.models.download import DownloadError, download, is_installed, model_path
 from padel.models.registry import REGISTRY, ModelSpec
 from padel.video.probe import ProbeError, ToolMissingError
 from padel.video.proxy import ProxyError, ProxySettings
@@ -230,6 +230,65 @@ def calibrate_command(
             failed = True
     if failed:
         raise typer.Exit(code=1)
+
+
+BENCH_MODELS = (
+    ("rfdetr-nano", "rfdetr", "rfdetr-nano.onnx"),
+    ("rfdetr-small", "rfdetr", "rfdetr-small.onnx"),
+    ("yolox-s", "yolox", "yolox-s.onnx"),
+    ("yolox-tiny", "yolox", "yolox-tiny.onnx"),
+)
+
+
+@app.command()
+def bench(
+    match: Annotated[str, typer.Argument(help="Partido calibrado (nombre de su carpeta).")],
+    frames: Annotated[int, typer.Option("--fotogramas", help="Fotogramas a probar.")] = 200,
+    threads: Annotated[int, typer.Option("--hilos", help="Hilos de CPU (0 = todos).")] = 0,
+    views: Annotated[
+        str, typer.Option("--vistas", help="completo, mosaicos o completo,mosaicos.")
+    ] = "completo,mosaicos",
+    config: ConfigOption = None,
+) -> None:
+    """Compara los detectores de personas que haya en la carpeta de modelos (T-04)."""
+    from padel.court.calibration import load_calibration
+    from padel.vision.bench import BenchModel, run_bench
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    calibration = load_calibration(match_dir) if info else None
+    if info is None or calibration is None:
+        typer.echo("Importa y calibra antes el partido: padel ingest y padel calibrate", err=True)
+        raise typer.Exit(code=1)
+    models_dir = settings.paths.models_dir
+    models = []
+    for name, kind, filename in BENCH_MODELS:
+        spec = next((m for m in REGISTRY if m.name == name), None)
+        path = model_path(spec, models_dir) if spec else models_dir / filename
+        if path.is_file():
+            models.append(BenchModel(name=name, kind=kind, path=path))
+    if not models:
+        typer.echo("No hay modelos en la carpeta de modelos (archivos .onnx).", err=True)
+        raise typer.Exit(code=1)
+    with progress_bar("Probando detectores") as report:
+        result = run_bench(
+            match_dir,
+            match_dir / info.proxy.file,
+            calibration.homography,
+            models,
+            frame_count=frames,
+            threads=threads,
+            variants=tuple(v.strip() for v in views.split(",")),
+            progress=report,
+        )
+    typer.echo(f"{'modelo':14}{'vista':10}{'ms/foto':>9}{'con 4':>8}{'lejana falta':>14}")
+    for r in result.results:
+        typer.echo(
+            f"{r.model:14}{r.variant:10}{r.ms_mean:9.0f}{r.frames_with_4:8.0%}"
+            f"{r.frames_far_pair_missing:14.0%}"
+        )
+    typer.echo(f"Detalle e imágenes: {match_dir / 'bench'}")
 
 
 def main() -> None:

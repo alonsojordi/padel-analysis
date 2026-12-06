@@ -22,6 +22,9 @@ Se distribuyen con la aplicación. Solo licencias permitidas en `CLAUDE.md`.
 | colorama | 0.4.6 | BSD-3-Clause | https://github.com/tartley/colorama | Dependencia de typer y pytest en Windows | 6 dic 2026 |
 | numpy | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND CC0-1.0 (componentes incluidos; la rueda añade OpenBLAS, BSD-3-Clause) | https://github.com/numpy/numpy | Cálculo numérico (homografías, máscaras) | 6 dic 2026 |
 | opencv-python | 5.1.0.95 | Apache-2.0 (OpenCV) + MIT (empaquetado). La rueda incluye como bibliotecas dinámicas separadas FFmpeg (LGPL-2.1) y otras (ver LICENSE-3RD-PARTY.txt) | https://github.com/opencv/opencv-python | Lectura de vídeo, homografía, ventana de calibración | 6 dic 2026 |
+| onnxruntime | 1.32.0 | MIT | https://github.com/microsoft/onnxruntime | Inferencia de los detectores en CPU | 6 dic 2026 |
+| protobuf | 7.36.2 | BSD-3-Clause | https://github.com/protocolbuffers/protobuf | Dependencia de onnxruntime | 6 dic 2026 |
+| flatbuffers | 25.12.19 | Apache-2.0 | https://github.com/google/flatbuffers | Dependencia de onnxruntime | 6 dic 2026 |
 
 ## Herramientas solo de desarrollo
 No se distribuyen con la aplicación. Además de las licencias permitidas, aquí se acepta **MPL-2.0** (decisión del 6 dic 2026, ver `CLAUDE.md`).
@@ -56,6 +59,8 @@ Ver el registro en `src/padel/models/registry.py`. Cada peso se añade aquí tam
 
 | Peso | Versión | Licencia | Fuente | Uso | Verificado |
 |---|---|---|---|---|---|
+| yolox-s (ONNX) | 0.1.1rc0 | Apache-2.0 (repositorio; la página no indica otra licencia para los pesos) | https://github.com/Megvii-BaseDetection/YOLOX | Candidato de detector (banco T-04) | 6 dic 2026 |
+| yolox-tiny (ONNX) | 0.1.1rc0 | Apache-2.0 (ídem) | https://github.com/Megvii-BaseDetection/YOLOX | Candidato de detector (banco T-04) | 6 dic 2026 |
 
 ## Datos
 | Dataset | Licencia | Atribución requerida |

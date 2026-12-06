@@ -8,6 +8,7 @@ license = "LicenseRef-Proprietary"
 license-files = ["LICENSE"]
 dependencies = [
     "numpy>=2.3,<3",
+    "onnxruntime>=1.32.0",
     "opencv-python>=4.12,<6",
     "pydantic>=2.14,<3",
     "rich>=15,<16",
