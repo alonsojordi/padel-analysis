@@ -89,3 +89,32 @@ def test_court_mask_covers_court_and_margin() -> None:
     for x, y in outside:
         if 0 <= x < 1920 and 0 <= y < 1080:
             assert mask[int(y), int(x)] == 0
+
+
+def test_mixed_points_and_lines_recover_camera() -> None:
+    from padel.court.geometry import LINES
+    from padel.court.homography import fit_homography_mixed, line_through
+
+    true_h = camera_homography(roll_deg=1.5)
+    # The far service line (3 points) + near T: the near service line adds nothing new
+    # (it must pass through the x vanishing point), but a side wall line does.
+    names = ["FSL", "FST", "FSR", "NST"]
+    pts = [(KEYPOINTS[n], tuple(project(true_h, np.array([KEYPOINTS[n]]))[0])) for n in names]
+
+    def image_line(name: str):  # type: ignore[no-untyped-def]
+        img = project(true_h, np.array(LINES[name]))
+        return (LINES[name], line_through(tuple(img[0]), tuple(img[1])))
+
+    with pytest.raises(CalibrationError):
+        fit_homography_mixed(pts, [image_line("near_service")])  # type: ignore[arg-type]
+
+    fitted = fit_homography_mixed(pts, [image_line("left")])  # type: ignore[arg-type]
+
+    np.testing.assert_allclose(fitted.matrix(), true_h / true_h[2, 2], rtol=1e-6, atol=1e-6)
+
+
+def test_mixed_rejects_insufficient() -> None:
+    from padel.court.homography import fit_homography_mixed
+
+    with pytest.raises(CalibrationError):
+        fit_homography_mixed([((0.0, 0.0), (1.0, 1.0))])
