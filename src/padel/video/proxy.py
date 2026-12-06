@@ -100,10 +100,27 @@ def chunk_command(
     ]  # fmt: skip
 
 
-def _run(cmd: list[str]) -> None:
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)  # noqa: S603
-    if result.returncode != 0:
-        last = (result.stderr.strip().splitlines() or ["sin detalle"])[-1]
+def _run(cmd: list[str], on_frame: Callable[[int], None] | None = None) -> None:
+    """Run FFmpeg; if ``on_frame`` is given, report encoded frames as they happen."""
+    if on_frame is not None:
+        cmd = [*cmd[:-1], "-progress", "pipe:1", "-nostats", cmd[-1]]
+    with subprocess.Popen(  # noqa: S603
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    ) as proc:
+        for line in proc.stdout or ():
+            if on_frame is not None and line.startswith("frame="):
+                value = line.split("=", 1)[1].strip()
+                if value.isdigit():
+                    on_frame(int(value))
+        stderr = proc.stderr.read() if proc.stderr else ""
+        returncode = proc.wait()
+    if returncode != 0:
+        last = (stderr.strip().splitlines() or ["sin detalle"])[-1]
         raise ProxyError(f"FFmpeg ha fallado al crear la copia ligera ({last[:200]}).")
 
 
@@ -114,7 +131,10 @@ def make_proxy(
     settings: ProxySettings | None = None,
     progress: Callable[[int, int], None] | None = None,
 ) -> Path:
-    """Create ``match_dir/proxy.mp4``. Finished chunks are kept if interrupted."""
+    """Create ``match_dir/proxy.mp4``. Finished chunks are kept if interrupted.
+
+    ``progress(done, total)`` is called with output frames, several times per second.
+    """
     settings = settings or ProxySettings()
     ffmpeg = require_tool("ffmpeg")
     zscale = has_filter("zscale")
@@ -131,15 +151,20 @@ def make_proxy(
         name = f"{i:05d}.mp4"
         names.append(name)
         final = parts / name
+        start = i * per_chunk
+        frames = min(per_chunk, total_frames - start)
         if not final.exists():
             tmp = parts / f"{i:05d}.tmp.mp4"
-            start = i * per_chunk
-            frames = min(per_chunk, total_frames - start)
             cmd = chunk_command(ffmpeg, source, tmp, meta, settings, start, frames, zscale=zscale)
-            _run(cmd)
+
+            def on_frame(done: int, start: int = start, frames: int = frames) -> None:
+                if progress:
+                    progress(start + min(done, frames), total_frames)
+
+            _run(cmd, on_frame if progress else None)
             tmp.replace(final)
         if progress:
-            progress(i + 1, n_chunks)
+            progress(start + frames, total_frames)
 
     listing = parts / "concat.txt"
     listing.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")

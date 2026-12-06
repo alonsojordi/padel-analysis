@@ -123,7 +123,8 @@ def test_ingest_end_to_end(tmp_path: Path, hdr: bool) -> None:
     )
 
     assert created
-    assert calls[-1] == (3, 3)  # 5 s in 2 s chunks
+    assert calls[-1] == (150, 150)  # progress counts frames
+    assert [d for d, _ in calls] == sorted(d for d, _ in calls)
     match_dir = work / info.name
     assert (match_dir / MATCH_FILE).is_file()
     assert not (match_dir / PARTS_DIR).exists()
@@ -157,6 +158,7 @@ def test_ingest_resumes_finished_chunks(tmp_path: Path) -> None:
 
     calls: list[int] = []
     ingest(src, work, settings=settings, progress=lambda d, t: calls.append(d))
-    assert calls == [1, 2]
+    assert calls[0] == 60  # first chunk reused instantly, not re-encoded
+    assert calls[-1] == 120
     assert (match_dir / info.proxy.file).is_file()
     assert marker_mtime > 0
