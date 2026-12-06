@@ -18,7 +18,7 @@ Hecho cuando: `uv sync && uv run padel --help` funciona en Windows y la CI pasa.
 Hecho cuando: los 3 vídeos están calibrados y la superposición encaja a ojo.
 
 ## Iteración 2 — Banco de pruebas de detectores (decisión)
-- **T-04** `padel bench`: extrae 200 fotogramas por vídeo y compara RF-DETR Nano/Small (ONNX) frente a YOLOX/RTMDet vía `rtmlib` en CPU: ms por fotograma, personas detectadas dentro de la máscara, fallos en la pareja lejana.
+- **T-04** `padel bench`: extrae 200 fotogramas por vídeo y compara RF-DETR Nano/Small (ONNX) frente a YOLOX (envoltorio ONNX propio; RTMDet descartado) en CPU: ms por fotograma, personas detectadas dentro de la máscara, fallos en la pareja lejana.
 - **T-05** ADR `docs/decisiones/0004-detector.md` con la elección y los números.
 
 Hecho cuando: hay detector elegido con tiempos medidos en el portátil.
