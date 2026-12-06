@@ -20,6 +20,8 @@ Se distribuyen con la aplicación. Solo licencias permitidas en `CLAUDE.md`.
 | pygments | 2.21.0 | BSD-2-Clause | https://github.com/pygments/pygments | Dependencia de rich | 6 dic 2026 |
 | shellingham | 1.5.4 | ISC | https://github.com/sarugaku/shellingham | Dependencia de typer | 6 dic 2026 |
 | colorama | 0.4.6 | BSD-3-Clause | https://github.com/tartley/colorama | Dependencia de typer y pytest en Windows | 6 dic 2026 |
+| numpy | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND CC0-1.0 (componentes incluidos; la rueda añade OpenBLAS, BSD-3-Clause) | https://github.com/numpy/numpy | Cálculo numérico (homografías, máscaras) | 6 dic 2026 |
+| opencv-python | 5.1.0.95 | Apache-2.0 (OpenCV) + MIT (empaquetado). La rueda incluye como bibliotecas dinámicas separadas FFmpeg (LGPL-2.1) y otras (ver LICENSE-3RD-PARTY.txt) | https://github.com/opencv/opencv-python | Lectura de vídeo, homografía, ventana de calibración | 6 dic 2026 |
 
 ## Herramientas solo de desarrollo
 No se distribuyen con la aplicación. Además de las licencias permitidas, aquí se acepta **MPL-2.0** (decisión del 6 dic 2026, ver `CLAUDE.md`).
