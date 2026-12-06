@@ -60,6 +60,7 @@ El repositorio es **público** (para tener CI gratuita). Todo lo que se sube lo 
 
 ## Licencias de terceros (obligatorio)
 - Permitidas para código, librerías y pesos: MIT, BSD, Apache-2.0, ISC, PSF. LGPL solo como binario o librería dinámica externa (FFmpeg). Datos: CC BY 4.0 (con atribución).
+- Herramientas **solo de desarrollo** que no se distribuyen con la app (p. ej. `pathspec`, dependencia de mypy): se admite además MPL-2.0. Regístralas en la sección de desarrollo de `THIRD_PARTY.md`.
 - **Prohibidas**: AGPL (incluido Ultralytics YOLO y modelos entrenados con él), GPL en código enlazado, CC BY-NC y cualquier licencia "no comercial" o propietaria (incluida la Roboflow PML 1.0 de RF-DETR XL/2XL/Atto/Femto/Pico).
 - Se puede **leer** padel_analytics (CC BY-NC-SA) y Padex (GPLv3) como referencia de ideas. **No copiar** su código.
 - Antes de añadir una dependencia o un peso: comprueba su licencia en su fuente oficial y regístralo en `THIRD_PARTY.md` (nombre, versión, licencia, URL, para qué se usa).

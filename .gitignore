@@ -1,0 +1,66 @@
+# --- Privacidad: nunca subir vídeos, fotogramas, resultados ni pesos ---
+# (scripts/check_repo.py lo comprueba también en la CI)
+*.mp4
+*.mov
+*.m4v
+*.avi
+*.mkv
+*.webm
+*.wmv
+*.3gp
+*.MP4
+*.MOV
+*.HEVC
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.bmp
+*.gif
+*.heic
+!docs/**/*.png
+!docs/**/*.jpg
+*.parquet
+*.npz
+*.npy
+*.onnx
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.pb
+*.tflite
+*.h5
+# Anclados a la raíz: sin "/" inicial también ignorarían src/padel/models/
+/data/
+/work/
+/models/
+/videos/
+/clips/
+/reports/
+padel.toml
+
+# --- Secretos ---
+.env
+.env.*
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# --- Sistema y editores ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log
