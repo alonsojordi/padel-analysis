@@ -1,0 +1,5 @@
+#!/bin/sh
+# Hook de git (lo ejecuta el sh que trae Git, también en Windows).
+# Activar una vez: git config core.hooksPath .githooks
+# Toda la lógica está en Python: scripts/check_repo.py
+exec uv run --frozen python scripts/check_repo.py
