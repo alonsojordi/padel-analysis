@@ -18,7 +18,13 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict
 
-from padel.court.autocal import NET_TAPE_Z, AutoCalibrationError, auto_calibrate
+from padel.court.autocal import (
+    NET_TAPE_Z,
+    AutoCalibrationError,
+    DetectedLine,
+    auto_calibrate,
+    draw_detections,
+)
 from padel.court.camera import Camera, CameraParams
 from padel.court.geometry import KEYPOINTS, LINES, NET_Y, WIDTH, KeypointName, Point
 from padel.court.homography import (
@@ -30,6 +36,7 @@ from padel.court.homography import (
 
 CALIBRATION_FILE = "calibration.json"
 OVERLAY_FILE = "calibration.jpg"
+DEBUG_FILE = "calibration_debug.jpg"
 CALIBRATION_VERSION = 1
 MIN_AUTO_CONFIDENCE = 0.6
 WARN_REPROJECTION_FRACTION = 0.01  # of image width, see docs/04 §3
@@ -128,8 +135,10 @@ def draw_overlay(frame: Image, calibration: Calibration) -> Image:
     return out
 
 
-def calibrate_auto(frames: list[Image], source_digest: str) -> Calibration:
-    result = auto_calibrate(frames)
+def calibrate_auto(
+    frames: list[Image], source_digest: str, found: dict[str, DetectedLine] | None = None
+) -> Calibration:
+    result = auto_calibrate(frames, found)
     h, w = frames[0].shape[:2]
     return Calibration(
         method="auto",
@@ -231,10 +240,13 @@ def run_calibration(
     background = median_frame(frames)
     auto: Calibration | None = None
     reason = ""
+    found: dict[str, DetectedLine] = {}
     try:
-        auto = calibrate_auto(frames, source_digest)
+        auto = calibrate_auto(frames, source_digest, found)
     except (AutoCalibrationError, CalibrationError, ValueError) as exc:
-        reason = str(exc)
+        reason = str(exc).rstrip(".")
+    # What the detector saw, to diagnose problems (stays in the match folder).
+    cv2.imwrite(str(match_dir / DEBUG_FILE), draw_detections(background, found))
     if progress:
         progress(2, 3)
 

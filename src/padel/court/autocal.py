@@ -119,7 +119,9 @@ def _refine(mask: Image, seg: npt.NDArray[np.float64], band_px: float = 4.0) -> 
     ys, xs = np.nonzero(mask)
     pts = np.stack([xs, ys], axis=1).astype(np.float64)
     dist = np.abs((pts - [x0, y0]) @ n)
-    near = pts[dist <= band_px]
+    along = (pts - [x0, y0]) @ d
+    length = float(np.hypot(x1 - x0, y1 - y0))
+    near = pts[(dist <= band_px) & (along >= -30) & (along <= length + 30)]
     if len(near) < 10:
         near = np.array([[x0, y0], [x1, y1]])
     vx, vy, cx, cy = cv2.fitLine(near.astype(np.float32), cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
@@ -138,14 +140,49 @@ def _refine(mask: Image, seg: npt.NDArray[np.float64], band_px: float = 4.0) -> 
     )
 
 
+def painted_score(det: DetectedLine, grass: Image, offset_px: float = 9.0) -> float:
+    """Fraction of samples along the line with grass on BOTH sides.
+
+    Painted court lines lie on the grass; post edges, the net base and glass frames do not.
+    """
+    h, w = grass.shape[:2]
+    p0, p1 = np.asarray(det.p0), np.asarray(det.p1)
+    d = p1 - p0
+    length = float(np.linalg.norm(d))
+    if length < 1:
+        return 0.0
+    n = np.array([-d[1], d[0]]) / length
+    ok = total = 0
+    for t in np.linspace(0.05, 0.95, 40):
+        c = p0 + t * d
+        a, b = c + offset_px * n, c - offset_px * n
+        if not all(0 <= q[0] < w and 0 <= q[1] < h for q in (c, a, b)):
+            continue
+        total += 1
+        ok += int(grass[int(a[1]), int(a[0])] > 0 and grass[int(b[1]), int(b[0])] > 0)
+    return ok / total if total else 0.0
+
+
 def _merge_best(
-    mask: Image, segs: npt.NDArray[np.float64], score_bonus: npt.NDArray[np.float64] | None = None
+    mask: Image,
+    segs: npt.NDArray[np.float64],
+    score_bonus: npt.NDArray[np.float64] | None = None,
+    grass: Image | None = None,
+    min_painted: float = 0.5,
 ) -> DetectedLine | None:
-    """Refine each candidate and keep the line with most supporting pixels."""
+    """Refine each candidate and keep the best one.
+
+    With ``grass``, candidates must look painted on the grass and the score is weighted by it.
+    """
     best: tuple[float, DetectedLine] | None = None
     for i, seg in enumerate(segs):
         det = _refine(mask, seg)
         score = det.support * (score_bonus[i] if score_bonus is not None else 1.0)
+        if grass is not None:
+            painted = painted_score(det, grass)
+            if painted < min_painted:
+                continue
+            score *= painted
         if best is None or score > best[0]:
             best = (score, det)
     return best[1] if best else None
@@ -156,7 +193,11 @@ def _y_at(line: ImageLine, x: float) -> float:
     return -(a * x + c) / b
 
 
-def detect_lines(img: Image) -> tuple[DetectedLine, DetectedLine, DetectedLine]:
+def detect_lines(
+    img: Image, found: dict[str, DetectedLine] | None = None
+) -> tuple[DetectedLine, DetectedLine, DetectedLine]:
+    """Find near service line, centre line and net tape. ``found`` collects partial results."""
+    found = found if found is not None else {}
     h, w = img.shape[:2]
     grass = grass_mask(img)
     bright = bright_line_mask(img)
@@ -173,8 +214,10 @@ def detect_lines(img: Image) -> tuple[DetectedLine, DetectedLine, DetectedLine]:
     horizontal = segs[(tilt <= 12) & (mid_y > h * 0.45)]
     if len(horizontal) == 0:
         raise AutoCalibrationError("No se encuentra la línea de saque cercana.")
-    near = _merge_best(on_grass, horizontal)
-    assert near is not None  # noqa: S101 - non-empty input
+    near = _merge_best(on_grass, horizontal, grass=grass)
+    if near is None:
+        raise AutoCalibrationError("No se encuentra la línea de saque cercana.")
+    found["near_service"] = near
 
     vertical = segs[np.abs(angles - 90) <= 25]
     centre: DetectedLine | None = None
@@ -182,11 +225,13 @@ def detect_lines(img: Image) -> tuple[DetectedLine, DetectedLine, DetectedLine]:
         lows = np.maximum(vertical[:, 1], vertical[:, 3])
         xs_low = np.where(vertical[:, 1] > vertical[:, 3], vertical[:, 0], vertical[:, 2])
         gap = np.abs(lows - np.array([_y_at(near.line, x) for x in xs_low]))
-        ok = gap <= 40
+        mid_x = (vertical[:, 0] + vertical[:, 2]) / 2
+        ok = (gap <= 40) & (mid_x > w * 0.2) & (mid_x < w * 0.8)
         if ok.any():
-            centre = _merge_best(on_grass, vertical[ok])
+            centre = _merge_best(on_grass, vertical[ok], grass=grass)
     if centre is None:
         raise AutoCalibrationError("No se encuentra la línea central de saque.")
+    found["centre"] = centre
 
     top_y = min(centre.p0[1], centre.p1[1])
     centre_x = float(np.mean([centre.p0[0], centre.p1[0]]))
@@ -208,6 +253,7 @@ def detect_lines(img: Image) -> tuple[DetectedLine, DetectedLine, DetectedLine]:
             tape = _merge_best(tape_region, cand, bonus)
     if tape is None:
         raise AutoCalibrationError("No se encuentra la cinta blanca de la red.")
+    found["net_tape"] = tape
     return near, centre, tape
 
 
@@ -286,11 +332,32 @@ def _coverage(camera: Camera, line_pixels: Image) -> float:
     return hits / total if total else 0.0
 
 
-def auto_calibrate(frames: Sequence[Image]) -> AutoCalibration:
+def draw_detections(img: Image, found: dict[str, DetectedLine]) -> Image:
+    """Debug view: what the detector found (to diagnose a failed calibration)."""
+    out: Image = img.copy()
+    colours = {
+        "near_service": (255, 0, 255),
+        "centre": (255, 0, 255),
+        "net_tape": (255, 255, 0),
+        "left": (0, 220, 255),
+        "right": (0, 220, 255),
+    }
+    for name, det in found.items():
+        p0 = (int(det.p0[0]), int(det.p0[1]))
+        p1 = (int(det.p1[0]), int(det.p1[1]))
+        cv2.line(out, p0, p1, colours.get(name, (0, 0, 255)), 3, cv2.LINE_AA)
+        cv2.putText(out, name, p1, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+    return out
+
+
+def auto_calibrate(
+    frames: Sequence[Image], found: dict[str, DetectedLine] | None = None
+) -> AutoCalibration:
     """Calibrate from a few frames of the same fixed camera."""
+    found = found if found is not None else {}
     background = median_background(frames)
     h, w = background.shape[:2]
-    near, centre, tape = detect_lines(background)
+    near, centre, tape = detect_lines(background, found)
     observations = [
         LineObservation(
             ((0.0, NEAR_SERVICE_Y, 0.0), (WIDTH, NEAR_SERVICE_Y, 0.0)), near.line, samples=7
@@ -300,8 +367,9 @@ def auto_calibrate(frames: Sequence[Image]) -> AutoCalibration:
     ]
     sidelines: list[DetectedLine] = []
     left_side, right_side = detect_sidelines(background, near, centre, tape)
-    for x_wall, side in ((0.0, left_side), (WIDTH, right_side)):
+    for x_wall, side, key in ((0.0, left_side, "left"), (WIDTH, right_side, "right")):
         if side is not None:
+            found[key] = side
             sidelines.append(side)
             observations.append(
                 LineObservation(((x_wall, 0.0, 0.0), (x_wall, NET_Y, 0.0)), side.line, 0.7)
