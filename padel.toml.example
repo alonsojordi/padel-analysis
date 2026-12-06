@@ -1,0 +1,26 @@
+# Copia este archivo como padel.toml (está en .gitignore) y ajusta las rutas.
+# Todas las carpetas deben estar FUERA del repositorio.
+
+[paths]
+videos_dir = "C:/padel/videos"
+work_dir = "C:/padel/work"
+models_dir = "C:/padel/models"
+
+[processing]
+# Fotogramas por segundo analizados para jugadores (el vídeo puede ser de 30 o 60 fps)
+player_fps = 10
+# Duración de cada bloque reanudable, en segundos
+chunk_seconds = 60
+# Lado mayor de la imagen que entra al detector (px)
+detector_input = 640
+# Hilos de CPU (0 = automático)
+threads = 0
+
+[ball]
+enabled = false   # experimental en v0
+
+[court]
+# Medidas reglamentarias en metros
+width = 10.0
+length = 20.0
+service_line_from_net = 6.95
