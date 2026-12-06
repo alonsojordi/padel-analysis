@@ -33,8 +33,8 @@ En PowerShell 5.1, para ver bien los acentos de los archivos del repo usa `Get-C
 
 ## Flujo v0
 ```powershell
-uv run padel ingest   C:\padel\videos\partido1.mp4 --name partido1
-uv run padel calibrate partido1        # marcar puntos de la pista
+uv run padel ingest                   # importa los vídeos nuevos de videos_dir
+uv run padel calibrate                # automática; si no es fiable, 4 clics
 uv run padel players   partido1        # asignar los 4 jugadores
 uv run padel process   partido1        # detección, tracking, puntos, métricas
 uv run padel report    partido1        # informe HTML + clips

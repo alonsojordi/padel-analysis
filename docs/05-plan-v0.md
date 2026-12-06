@@ -13,13 +13,13 @@ Hecho cuando: `uv sync && uv run padel --help` funciona en Windows y la CI pasa.
 ## Iteración 1 — Vídeo y calibración (F2, F3)
 - **T-10** `padel ingest`: `ffprobe` → `meta.json` (fps, resolución, duración, rotación) y proxy 720p.
 - **T-11** `court/`: geometría reglamentaria, homografía, error de reproyección, máscara de pista. Tests con homografías sintéticas.
-- **T-12** `padel calibrate`: marcar puntos en un fotograma (ventana OpenCV), guardar `calibration.json` y una imagen de comprobación con la pista superpuesta.
+- **T-12** `padel calibrate`: automática si es fiable; si no, línea de saque + central automáticas y 4 clics (ADR 0003); `--manual` como último recurso. Guarda `calibration.json` y una imagen de comprobación con la pista superpuesta.
 
 Hecho cuando: los 3 vídeos están calibrados y la superposición encaja a ojo.
 
 ## Iteración 2 — Banco de pruebas de detectores (decisión)
 - **T-04** `padel bench`: extrae 200 fotogramas por vídeo y compara RF-DETR Nano/Small (ONNX) frente a YOLOX/RTMDet vía `rtmlib` en CPU: ms por fotograma, personas detectadas dentro de la máscara, fallos en la pareja lejana.
-- **T-05** ADR `docs/decisiones/0003-detector.md` con la elección y los números.
+- **T-05** ADR `docs/decisiones/0004-detector.md` con la elección y los números.
 
 Hecho cuando: hay detector elegido con tiempos medidos en el portátil.
 
@@ -57,7 +57,7 @@ Hecho cuando: hay números para decidir si hace falta ajuste fino o cambiar de c
 
 ## Iteración 8 — Cierre de la v0
 - **T-70** `docs/06-resultados-v0.md` completo: tiempos, precisión, qué funciona y qué no con la cámara baja frente a la elevada.
-- **T-71** Propuesta de siguiente paso: ajuste fino (y dónde entrenar sin GPU), ADR 0004 de stack de la v1.
+- **T-71** Propuesta de siguiente paso: ajuste fino (y dónde entrenar sin GPU), ADR 0005 de stack de la v1.
 
 ## Tareas del autor
 - Grabar al menos un partido con la cámara elevada (3-4 m) siguiendo `03-guia-grabacion.md`.

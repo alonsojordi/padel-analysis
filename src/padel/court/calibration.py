@@ -162,13 +162,15 @@ def calibrate_semi(
 ) -> Calibration:
     result = semi_calibrate(frames, dict(clicks), found)
     h, w = frames[0].shape[:2]
+    hom = result.camera.homography()
     return Calibration(
         method="semi",
         image_size=(w, h),
-        homography=result.camera.homography(),
+        homography=hom,
         camera=result.camera.params,
         confidence=round(result.plausibility, 3),
         points=dict(clicks),
+        reprojection_px=reprojection_errors(hom, clicks),
         source_digest=source_digest,
         created_at=datetime.now(tz=UTC),
     )
