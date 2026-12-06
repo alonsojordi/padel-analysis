@@ -64,7 +64,28 @@ class ModelSpec(BaseModel):
         return value
 
 
-REGISTRY: Final[tuple[ModelSpec, ...]] = ()
+REGISTRY: Final[tuple[ModelSpec, ...]] = (
+    ModelSpec(
+        name="yolox-s",
+        version="0.1.1rc0",
+        filename="yolox-s.onnx",
+        url="https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx",
+        sha256="c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
+        licence="Apache-2.0",
+        source="https://github.com/Megvii-BaseDetection/YOLOX",
+        purpose="Detector de personas (candidato del banco de pruebas, 640 px)",
+    ),
+    ModelSpec(
+        name="yolox-tiny",
+        version="0.1.1rc0",
+        filename="yolox-tiny.onnx",
+        url="https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx",
+        sha256="427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7",
+        licence="Apache-2.0",
+        source="https://github.com/Megvii-BaseDetection/YOLOX",
+        purpose="Detector de personas (candidato del banco de pruebas, 416 px)",
+    ),
+)
 
 
 def get_model(name: str, registry: tuple[ModelSpec, ...] = REGISTRY) -> ModelSpec:

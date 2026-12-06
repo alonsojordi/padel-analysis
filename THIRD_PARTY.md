@@ -59,6 +59,8 @@ Ver el registro en `src/padel/models/registry.py`. Cada peso se añade aquí tam
 
 | Peso | Versión | Licencia | Fuente | Uso | Verificado |
 |---|---|---|---|---|---|
+| yolox-s (ONNX) | 0.1.1rc0 | Apache-2.0 (repositorio; la página no indica otra licencia para los pesos) | https://github.com/Megvii-BaseDetection/YOLOX | Candidato de detector (banco T-04) | 6 dic 2026 |
+| yolox-tiny (ONNX) | 0.1.1rc0 | Apache-2.0 (ídem) | https://github.com/Megvii-BaseDetection/YOLOX | Candidato de detector (banco T-04) | 6 dic 2026 |
 
 ## Datos
 | Dataset | Licencia | Atribución requerida |
