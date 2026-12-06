@@ -8,6 +8,7 @@ from typing import Annotated
 import typer
 
 from padel import __version__
+from padel.cli_progress import progress_bar
 from padel.config import ConfigError, Settings, load_settings, missing_dirs
 from padel.core.match import ingest, list_videos
 from padel.models.download import DownloadError, download, is_installed
@@ -153,13 +154,11 @@ def ingest_command(
     for path in videos:
         typer.echo(f"{path.name}:")
 
-        def report(done: int, total: int) -> None:
-            typer.echo(f"\r  copia ligera {done * 100 // total} %", nl=done == total)
-
         try:
-            info, created = ingest(
-                path, work_dir, name=name, settings=proxy_settings, progress=report
-            )
+            with progress_bar("Creando copia ligera") as report:
+                info, created = ingest(
+                    path, work_dir, name=name, settings=proxy_settings, progress=report
+                )
         except (ToolMissingError, ProbeError, ProxyError, OSError) as exc:
             typer.echo(f"  Error: {exc}", err=True)
             failed = True

@@ -14,7 +14,7 @@ Se distribuyen con la aplicación. Solo licencias permitidas en `CLAUDE.md`.
 | typing-extensions | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions | Dependencia de pydantic | 6 dic 2026 |
 | typer | 0.29.3 | MIT | https://github.com/fastapi/typer | CLI | 6 dic 2026 |
 | annotated-doc | 0.0.7 | MIT | https://github.com/fastapi/annotated-doc | Dependencia de typer | 6 dic 2026 |
-| rich | 15.0.0 | MIT | https://github.com/Textualize/rich | Dependencia de typer (salida de consola) | 6 dic 2026 |
+| rich | 15.0.0 | MIT | https://github.com/Textualize/rich | Barras de progreso con tiempo restante; también dependencia de typer | 6 dic 2026 |
 | markdown-it-py | 4.3.0 | MIT | https://github.com/executablebooks/markdown-it-py | Dependencia de rich | 6 dic 2026 |
 | mdurl | 0.1.2 | MIT | https://github.com/executablebooks/mdurl | Dependencia de markdown-it-py | 6 dic 2026 |
 | pygments | 2.21.0 | BSD-2-Clause | https://github.com/pygments/pygments | Dependencia de rich | 6 dic 2026 |
