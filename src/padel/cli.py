@@ -9,8 +9,11 @@ import typer
 
 from padel import __version__
 from padel.config import ConfigError, Settings, load_settings, missing_dirs
+from padel.core.match import ingest, list_videos
 from padel.models.download import DownloadError, download, is_installed
 from padel.models.registry import REGISTRY, ModelSpec
+from padel.video.probe import ProbeError, ToolMissingError
+from padel.video.proxy import ProxyError, ProxySettings
 
 app = typer.Typer(
     name="padel",
@@ -113,6 +116,60 @@ def models_download(
             failed = True
         else:
             typer.echo(f"{spec.name}: descargado y verificado (SHA-256).")
+    if failed:
+        raise typer.Exit(code=1)
+
+
+@app.command("ingest")
+def ingest_command(
+    video: Annotated[
+        Path | None,
+        typer.Argument(help="Vídeo a importar. Sin él, importa los vídeos nuevos de videos_dir."),
+    ] = None,
+    name: Annotated[
+        str | None, typer.Option("--nombre", help="Nombre del partido (por defecto, la fecha).")
+    ] = None,
+    config: ConfigOption = None,
+) -> None:
+    """Importa un vídeo: lee sus datos y crea una copia ligera para analizar."""
+    settings = _settings_or_exit(config)
+    if video is not None:
+        videos = [video]
+    elif settings.paths.videos_dir.is_dir():
+        videos = list_videos(settings.paths.videos_dir)
+    else:
+        videos = []
+    if not videos:
+        typer.echo("No hay vídeos que importar.")
+        return
+    if name and len(videos) > 1:
+        typer.echo("Error: --nombre solo se puede usar con un vídeo.", err=True)
+        raise typer.Exit(code=1)
+
+    proxy_settings = ProxySettings(chunk_seconds=settings.processing.chunk_seconds)
+    work_dir = settings.paths.work_dir
+    work_dir.mkdir(parents=True, exist_ok=True)
+    failed = False
+    for path in videos:
+        typer.echo(f"{path.name}:")
+
+        def report(done: int, total: int) -> None:
+            typer.echo(f"\r  copia ligera {done * 100 // total} %", nl=done == total)
+
+        try:
+            info, created = ingest(
+                path, work_dir, name=name, settings=proxy_settings, progress=report
+            )
+        except (ToolMissingError, ProbeError, ProxyError, OSError) as exc:
+            typer.echo(f"  Error: {exc}", err=True)
+            failed = True
+            continue
+        state = "importado" if created else "ya estaba importado"
+        hdr = ", HDR convertido a color normal" if info.source.is_hdr else ""
+        typer.echo(
+            f"  {state} como '{info.name}' ({info.source.duration_s / 60:.1f} min, "
+            f"{info.proxy.height}p a {info.proxy.fps} fps{hdr})"
+        )
     if failed:
         raise typer.Exit(code=1)
 
