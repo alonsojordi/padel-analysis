@@ -24,6 +24,7 @@ from padel.court.autocal import (
     DetectedLine,
     auto_calibrate,
     draw_detections,
+    semi_calibrate,
 )
 from padel.court.camera import Camera, CameraParams
 from padel.court.geometry import KEYPOINTS, LINES, NET_Y, WIDTH, KeypointName, Point
@@ -38,6 +39,7 @@ CALIBRATION_FILE = "calibration.json"
 OVERLAY_FILE = "calibration.jpg"
 DEBUG_FILE = "calibration_debug.jpg"
 CALIBRATION_VERSION = 1
+SEMI_ORDER: tuple[KeypointName, ...] = ("NL", "NR", "FL", "FR")
 MIN_AUTO_CONFIDENCE = 0.6
 WARN_REPROJECTION_FRACTION = 0.01  # of image width, see docs/04 §3
 
@@ -48,7 +50,7 @@ class Calibration(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     version: int = CALIBRATION_VERSION
-    method: Literal["auto", "manual"]
+    method: Literal["auto", "semi", "manual"]
     image_size: tuple[int, int]
     homography: Homography
     camera: CameraParams | None = None
@@ -123,11 +125,12 @@ def draw_overlay(frame: Image, calibration: Calibration) -> Image:
             cv2.circle(out, (int(u), int(v)), 5, (0, 0, 255), 2)
             cv2.putText(out, name, (int(u) + 6, int(v) - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                         (0, 0, 255), 1, cv2.LINE_AA)  # fmt: skip
-    label = (
-        f"automatica, confianza {calibration.confidence:.2f}"
-        if calibration.method == "auto"
-        else "manual"
-    )
+    labels = {
+        "auto": f"automatica, confianza {(calibration.confidence or 0):.2f}",
+        "semi": "automatica + red y fondo",
+        "manual": "manual",
+    }
+    label = labels[calibration.method]
     cv2.putText(out, f"Calibracion {label}", (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
                 (0, 0, 0), 4, cv2.LINE_AA)  # fmt: skip
     cv2.putText(out, f"Calibracion {label}", (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
@@ -146,6 +149,26 @@ def calibrate_auto(
         homography=result.camera.homography(),
         camera=result.camera.params,
         confidence=result.confidence,
+        source_digest=source_digest,
+        created_at=datetime.now(tz=UTC),
+    )
+
+
+def calibrate_semi(
+    frames: list[Image],
+    clicks: Mapping[KeypointName, Point],
+    source_digest: str,
+    found: dict[str, DetectedLine] | None = None,
+) -> Calibration:
+    result = semi_calibrate(frames, dict(clicks), found)
+    h, w = frames[0].shape[:2]
+    return Calibration(
+        method="semi",
+        image_size=(w, h),
+        homography=result.camera.homography(),
+        camera=result.camera.params,
+        confidence=round(result.plausibility, 3),
+        points=dict(clicks),
         source_digest=source_digest,
         created_at=datetime.now(tz=UTC),
     )
@@ -193,7 +216,10 @@ def proposed_points(calibration: Calibration) -> dict[KeypointName, Point]:
     return out
 
 
-MarkPoints = Callable[[Image, dict[KeypointName, Point] | None], dict[KeypointName, Point] | None]
+MarkPoints = Callable[
+    [Image, dict[KeypointName, Point] | None, tuple[KeypointName, ...] | None],
+    dict[KeypointName, Point] | None,
+]
 
 
 class CalibrationOutcome(BaseModel):
@@ -213,6 +239,7 @@ def run_calibration(
     manual: bool = False,
     force: bool = False,
     mark_points: MarkPoints | None = None,
+    auto_threshold: float = MIN_AUTO_CONFIDENCE,
     progress: Callable[[int, int], None] | None = None,
 ) -> CalibrationOutcome:
     """Calibrate a match. Automatic first; manual if asked or if automatic is not reliable.
@@ -250,7 +277,7 @@ def run_calibration(
     if progress:
         progress(2, 3)
 
-    if auto is not None and not manual and (auto.confidence or 0) >= MIN_AUTO_CONFIDENCE:
+    if auto is not None and not manual and (auto.confidence or 0) >= auto_threshold:
         overlay = save_calibration(match_dir, auto, background)
         if progress:
             progress(3, 3)
@@ -282,7 +309,28 @@ def run_calibration(
         )
 
     proposal = proposed_points(auto) if auto is not None else None
-    points = mark_points(background, proposal)
+    if not manual and "near_service" in found and "centre" in found:
+        # The painted lines were found: only ask for the net posts and far corners (4 clicks).
+        posts = mark_points(background, proposal, SEMI_ORDER)
+        if posts is None:
+            return CalibrationOutcome(
+                calibration=existing, created=False, overlay=None, message="cancelado"
+            )
+        try:
+            semi = calibrate_semi(frames, posts, source_digest, found)
+        except (AutoCalibrationError, CalibrationError, ValueError) as exc:
+            semi, reason = None, str(exc).rstrip(".")
+        if semi is not None and (semi.confidence or 0) > 0:
+            overlay = save_calibration(match_dir, semi, background)
+            if progress:
+                progress(3, 3)
+            return CalibrationOutcome(
+                calibration=semi,
+                created=True,
+                overlay=overlay,
+                message="calibrado con las líneas automáticas y 4 puntos tuyos",
+            )
+    points = mark_points(background, proposal, None)
     if points is None:
         return CalibrationOutcome(
             calibration=existing, created=False, overlay=None, message="cancelado"

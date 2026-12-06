@@ -28,7 +28,16 @@ from padel.court.camera import (
     PointObservation,
     fit_camera,
 )
-from padel.court.geometry import CENTER_X, LINES, NEAR_SERVICE_Y, NET_Y, WIDTH
+from padel.court.geometry import (
+    CENTER_X,
+    KEYPOINTS,
+    LINES,
+    NEAR_SERVICE_Y,
+    NET_Y,
+    WIDTH,
+    KeypointName,
+    Point,
+)
 from padel.court.homography import ImageLine
 
 Image = npt.NDArray[Any]
@@ -216,10 +225,10 @@ def _y_at(line: ImageLine, x: float) -> float:
     return -(a * x + c) / b
 
 
-def detect_lines(
+def detect_base_lines(
     img: Image, found: dict[str, DetectedLine] | None = None
-) -> tuple[DetectedLine, DetectedLine, list[DetectedLine]]:
-    """Near service line, centre line and net tape candidates (lowest first).
+) -> tuple[DetectedLine, DetectedLine]:
+    """Near service line and centre line: the two references that work reliably.
 
     ``found`` collects partial results for the debug image.
     """
@@ -261,6 +270,18 @@ def detect_lines(
     if centre is None:
         raise AutoCalibrationError("No se encuentra la línea central de saque.")
     found["centre"] = centre
+    return near, centre
+
+
+def detect_lines(
+    img: Image, found: dict[str, DetectedLine] | None = None
+) -> tuple[DetectedLine, DetectedLine, list[DetectedLine]]:
+    """Near service line, centre line and net tape candidates (lowest first)."""
+    found = found if found is not None else {}
+    h, w = img.shape[:2]
+    grass = grass_mask(img)
+    bright = bright_line_mask(img)
+    near, centre = detect_base_lines(img, found)
 
     # Net tape: long bright line above the near service line, crossing the centre line
     # and (nearly) parallel to the near service line: both are transverse court lines.
@@ -454,3 +475,34 @@ def _fit_with_tape(
     fit = fit_camera((w, h), observations, tape_ends)
     coverage = _coverage(fit.camera, line_pixels)
     return AutoCalibration(fit, near, centre, tape, sidelines, coverage)
+
+
+def semi_calibrate(
+    frames: Sequence[Image],
+    clicks: dict[KeypointName, Point],
+    found: dict[str, DetectedLine] | None = None,
+) -> AutoCalibration:
+    """Camera fit from the two reliable painted lines plus a few clicked floor points.
+
+    The near service line and the centre line pin the near half of the court; clicking
+    the base of the net posts (and optionally the far corners) fixes the scale beyond it.
+    The net tape and the grass edges, which are hard to find automatically, are not used.
+    """
+    found = found if found is not None else {}
+    background = median_background(frames)
+    h, w = background.shape[:2]
+    near, centre = detect_base_lines(background, found)
+    observations = [
+        LineObservation(
+            ((0.0, NEAR_SERVICE_Y, 0.0), (WIDTH, NEAR_SERVICE_Y, 0.0)), near.line, samples=7
+        ),
+        LineObservation(((CENTER_X, NEAR_SERVICE_Y, 0.0), (CENTER_X, NET_Y, 0.0)), centre.line),
+    ]
+    points = [
+        PointObservation((KEYPOINTS[n][0], KEYPOINTS[n][1], 0.0), pixel)
+        for n, pixel in clicks.items()
+    ]
+    fit = fit_camera((w, h), observations, points)
+    line_pixels: Image = cv2.bitwise_and(bright_line_mask(background), grass_mask(background))
+    coverage = _coverage(fit.camera, cv2.dilate(line_pixels, np.ones((3, 3), np.uint8)))
+    return AutoCalibration(fit, near, centre, centre, [], coverage)

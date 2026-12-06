@@ -30,10 +30,17 @@ def _ascii(text: str) -> str:
     return text.translate(table)
 
 
+SEMI_ORDER: tuple[KeypointName, ...] = ("NL", "NR", "FL", "FR")
+
+
 def mark_points(
-    frame: Image, proposal: dict[KeypointName, Point] | None = None
+    frame: Image,
+    proposal: dict[KeypointName, Point] | None = None,
+    order: tuple[KeypointName, ...] | None = None,
 ) -> dict[KeypointName, Point] | None:
     """Ask the user for each keypoint. Returns the marked points or ``None`` if cancelled."""
+    order = order or ORDER
+    min_points = 4 if order is ORDER else len(order)
     proposal = proposal or {}
     marked: dict[KeypointName, Point] = {}
     history: list[KeypointName] = []
@@ -49,8 +56,8 @@ def mark_points(
     cv2.setMouseCallback(WINDOW, on_mouse)
     i = 0
     try:
-        while i < len(ORDER):
-            name = ORDER[i]
+        while i < len(order):
+            name = order[i]
             view = frame.copy()
             for n, (u, v) in marked.items():
                 cv2.circle(view, (int(u), int(v)), 5, (0, 0, 255), 2)
@@ -89,8 +96,8 @@ def mark_points(
             elif key in (ord("u"), ord("U")) and history:
                 last = history.pop()
                 marked.pop(last, None)
-                i = ORDER.index(last)
-            elif key in (ord("f"), ord("F")) and len(marked) >= 4:
+                i = order.index(last)
+            elif key in (ord("f"), ord("F")) and len(marked) >= min_points:
                 break
             elif key == 27:
                 return None

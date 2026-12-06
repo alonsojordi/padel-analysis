@@ -216,7 +216,7 @@ def calibrate_command(
                     info.proxy.digest,
                     manual=manual,
                     force=again,
-                    mark_points=mark_points if manual else None,
+                    mark_points=mark_points,
                     progress=report,
                 )
         except (CalibrationError, OSError) as exc:
