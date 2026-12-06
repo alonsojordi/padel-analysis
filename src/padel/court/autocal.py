@@ -33,7 +33,11 @@ from padel.court.homography import ImageLine
 
 Image = npt.NDArray[Any]
 
-NET_TAPE_Z = 0.89  # metres: 0.88 at the centre, 0.92 at the posts
+NET_TAPE_Z = 0.90  # metres: top of the net, 0.88 at the centre and 0.92 at the posts
+# Measured on real footage: painted lines score 0.95-1.00, the net seen over the grass
+# 0.62-0.78 (the grass mask also sees the far court through the net).
+MIN_PAINTED = 0.88
+EDGE_MARGIN_PX = 25
 
 
 class AutoCalibrationError(Exception):
@@ -168,7 +172,7 @@ def _merge_best(
     segs: npt.NDArray[np.float64],
     score_bonus: npt.NDArray[np.float64] | None = None,
     grass: Image | None = None,
-    min_painted: float = 0.5,
+    min_painted: float = MIN_PAINTED,
 ) -> DetectedLine | None:
     """Refine each candidate and keep the best one.
 
@@ -195,8 +199,11 @@ def _y_at(line: ImageLine, x: float) -> float:
 
 def detect_lines(
     img: Image, found: dict[str, DetectedLine] | None = None
-) -> tuple[DetectedLine, DetectedLine, DetectedLine]:
-    """Find near service line, centre line and net tape. ``found`` collects partial results."""
+) -> tuple[DetectedLine, DetectedLine, list[DetectedLine]]:
+    """Near service line, centre line and net tape candidates (lowest first).
+
+    ``found`` collects partial results for the debug image.
+    """
     found = found if found is not None else {}
     h, w = img.shape[:2]
     grass = grass_mask(img)
@@ -211,7 +218,7 @@ def detect_lines(
     angles = np.array([_angle_deg(s) for s in segs])
     tilt = np.minimum(angles, 180 - angles)
     mid_y = (segs[:, 1] + segs[:, 3]) / 2
-    horizontal = segs[(tilt <= 12) & (mid_y > h * 0.45)]
+    horizontal = segs[(tilt <= 12) & (mid_y > h * 0.45) & (mid_y < h - EDGE_MARGIN_PX)]
     if len(horizontal) == 0:
         raise AutoCalibrationError("No se encuentra la línea de saque cercana.")
     near = _merge_best(on_grass, horizontal, grass=grass)
@@ -233,28 +240,43 @@ def detect_lines(
         raise AutoCalibrationError("No se encuentra la línea central de saque.")
     found["centre"] = centre
 
-    top_y = min(centre.p0[1], centre.p1[1])
+    # Net tape: long bright line above the near service line, crossing the centre line
+    # and (nearly) parallel to the near service line: both are transverse court lines.
     centre_x = float(np.mean([centre.p0[0], centre.p1[0]]))
+    near_y = _y_at(near.line, centre_x)
+    near_angle = _angle_deg(np.array([*near.p0, *near.p1]))
     tape_region: Image = np.zeros_like(bright)
-    y_lo, y_hi = max(0, int(top_y - 140)), max(0, int(top_y + 5))
+    y_lo, y_hi = max(0, int(near_y - 0.45 * h)), max(0, int(near_y - 40))
     tape_region[y_lo:y_hi] = bright[y_lo:y_hi]
     tape_segs = _segments(tape_region, min_len=w // 8)
-    tape: DetectedLine | None = None
+    tapes: list[DetectedLine] = []
     if len(tape_segs):
         t_angles = np.array([_angle_deg(s) for s in tape_segs])
-        t_tilt = np.minimum(t_angles, 180 - t_angles)
-        cand = tape_segs[t_tilt <= 12]
-        spans = [(min(s[0], s[2]) <= centre_x <= max(s[0], s[2])) for s in cand]
-        cand = cand[np.array(spans, dtype=bool)] if len(cand) else cand
-        if len(cand):
-            # Prefer the lowest long bright line just above the centre line top.
-            mids = (cand[:, 1] + cand[:, 3]) / 2
-            bonus = 1.0 + (mids - y_lo) / max(1.0, y_hi - y_lo)
-            tape = _merge_best(tape_region, cand, bonus)
-    if tape is None:
+        diff = np.abs((t_angles - near_angle + 90) % 180 - 90)
+        spans = np.array(
+            [min(s[0], s[2]) <= centre_x <= max(s[0], s[2]) for s in tape_segs], dtype=bool
+        )
+        cand = tape_segs[(diff <= 1.5) & spans]
+        # Group candidates by height; the camera fit decides which one is the tape.
+        order = np.argsort(-(cand[:, 1] + cand[:, 3]))
+        used: list[float] = []
+        for i in order:
+            mid = float((cand[i, 1] + cand[i, 3]) / 2)
+            if any(abs(mid - u) < 8 for u in used):
+                continue
+            used.append(mid)
+            det = _refine(tape_region, cand[i])
+            # A line with grass on both sides is a painted line seen through the net
+            # (far service line), not the tape on top of the net.
+            if painted_score(det, grass) >= MIN_PAINTED:
+                continue
+            tapes.append(det)
+            if len(tapes) == 4:
+                break
+    if not tapes:
         raise AutoCalibrationError("No se encuentra la cinta blanca de la red.")
-    found["net_tape"] = tape
-    return near, centre, tape
+    found["net_tape"] = tapes[0]
+    return near, centre, tapes
 
 
 def _robust_line(points: npt.NDArray[np.float64], iterations: int = 3) -> DetectedLine | None:
@@ -291,7 +313,11 @@ def detect_sidelines(
     grass = grass_mask(img)
     h, w = grass.shape
     centre_x = float(np.mean([centre.p0[0], centre.p1[0]]))
-    y_top = int(max(tape.p0[1], tape.p1[1])) + 5
+    # Only between the net and the near service line: beyond it the grass mask also
+    # catches the net and the far court.
+    tape_y = max(tape.p0[1], tape.p1[1])
+    edge_y = min(_y_at(near.line, 0.0), _y_at(near.line, float(w - 1)))
+    y_top = int(tape_y + 0.45 * (edge_y - tape_y))
     left_pts: list[tuple[float, float]] = []
     right_pts: list[tuple[float, float]] = []
     run = 12
@@ -356,8 +382,32 @@ def auto_calibrate(
     """Calibrate from a few frames of the same fixed camera."""
     found = found if found is not None else {}
     background = median_background(frames)
+    w = background.shape[1]
+    near, centre, tapes = detect_lines(background, found)
+    line_pixels: Image = cv2.bitwise_and(bright_line_mask(background), grass_mask(background))
+    line_pixels = cv2.dilate(line_pixels, np.ones((3, 3), np.uint8))
+
+    best: AutoCalibration | None = None
+    for tape in tapes:
+        candidate = _fit_with_tape(background, near, centre, tape, line_pixels)
+        if best is None or candidate.confidence > best.confidence:
+            best = candidate
+    if best is None:  # pragma: no cover - tapes is never empty
+        raise AutoCalibrationError("No se encuentra la cinta blanca de la red.")
+    found["net_tape"] = best.net_tape
+    for side in best.sidelines:
+        found["left" if side.p0[0] < w / 2 else "right"] = side
+    return best
+
+
+def _fit_with_tape(
+    background: Image,
+    near: DetectedLine,
+    centre: DetectedLine,
+    tape: DetectedLine,
+    line_pixels: Image,
+) -> AutoCalibration:
     h, w = background.shape[:2]
-    near, centre, tape = detect_lines(background, found)
     observations = [
         LineObservation(
             ((0.0, NEAR_SERVICE_Y, 0.0), (WIDTH, NEAR_SERVICE_Y, 0.0)), near.line, samples=7
@@ -367,9 +417,8 @@ def auto_calibrate(
     ]
     sidelines: list[DetectedLine] = []
     left_side, right_side = detect_sidelines(background, near, centre, tape)
-    for x_wall, side, key in ((0.0, left_side, "left"), (WIDTH, right_side, "right")):
+    for x_wall, side in ((0.0, left_side), (WIDTH, right_side)):
         if side is not None:
-            found[key] = side
             sidelines.append(side)
             observations.append(
                 LineObservation(((x_wall, 0.0, 0.0), (x_wall, NET_Y, 0.0)), side.line, 0.7)
@@ -381,6 +430,5 @@ def auto_calibrate(
         PointObservation((WIDTH, NET_Y, NET_TAPE_Z), tape_right, weight=0.1),
     ]
     fit = fit_camera((w, h), observations, tape_ends)
-    line_pixels: Image = cv2.bitwise_and(bright_line_mask(background), grass_mask(background))
-    coverage = _coverage(fit.camera, cv2.dilate(line_pixels, np.ones((3, 3), np.uint8)))
+    coverage = _coverage(fit.camera, line_pixels)
     return AutoCalibration(fit, near, centre, tape, sidelines, coverage)
