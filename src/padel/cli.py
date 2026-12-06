@@ -232,6 +232,61 @@ def calibrate_command(
         raise typer.Exit(code=1)
 
 
+BENCH_MODELS = (
+    ("rfdetr-nano", "rfdetr", "rfdetr-nano.onnx"),
+    ("rfdetr-small", "rfdetr", "rfdetr-small.onnx"),
+    ("yolox-s", "yolox", "yolox-s.onnx"),
+    ("yolox-tiny", "yolox", "yolox-tiny.onnx"),
+)
+
+
+@app.command()
+def bench(
+    match: Annotated[str, typer.Argument(help="Partido calibrado (nombre de su carpeta).")],
+    frames: Annotated[int, typer.Option("--fotogramas", help="Fotogramas a probar.")] = 200,
+    threads: Annotated[int, typer.Option("--hilos", help="Hilos de CPU (0 = todos).")] = 0,
+    config: ConfigOption = None,
+) -> None:
+    """Compara los detectores de personas que haya en la carpeta de modelos (T-04)."""
+    from padel.court.calibration import load_calibration
+    from padel.vision.bench import BenchModel, run_bench
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    calibration = load_calibration(match_dir) if info else None
+    if info is None or calibration is None:
+        typer.echo("Importa y calibra antes el partido: padel ingest y padel calibrate", err=True)
+        raise typer.Exit(code=1)
+    models_dir = settings.paths.models_dir
+    models = [
+        BenchModel(name=n, kind=k, filename=f)
+        for n, k, f in BENCH_MODELS
+        if (models_dir / f).is_file()
+    ]
+    if not models:
+        typer.echo("No hay modelos en la carpeta de modelos (archivos .onnx).", err=True)
+        raise typer.Exit(code=1)
+    with progress_bar("Probando detectores") as report:
+        result = run_bench(
+            match_dir,
+            match_dir / info.proxy.file,
+            calibration.homography,
+            models,
+            models_dir,
+            frame_count=frames,
+            threads=threads,
+            progress=report,
+        )
+    typer.echo(f"{'modelo':14}{'vista':10}{'ms/foto':>9}{'con 4':>8}{'lejana falta':>14}")
+    for r in result.results:
+        typer.echo(
+            f"{r.model:14}{r.variant:10}{r.ms_mean:9.0f}{r.frames_with_4:8.0%}"
+            f"{r.frames_far_pair_missing:14.0%}"
+        )
+    typer.echo(f"Detalle e imágenes: {match_dir / 'bench'}")
+
+
 def main() -> None:
     """Entry point used by ``python -m padel``."""
     app()
