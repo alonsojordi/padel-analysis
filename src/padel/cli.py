@@ -8,7 +8,9 @@ from typing import Annotated
 import typer
 
 from padel import __version__
-from padel.config import ConfigError, load_settings, missing_dirs
+from padel.config import ConfigError, Settings, load_settings, missing_dirs
+from padel.models.download import DownloadError, download, is_installed
+from padel.models.registry import REGISTRY, ModelSpec
 
 app = typer.Typer(
     name="padel",
@@ -53,6 +55,66 @@ def config_check(config: ConfigOption = None) -> None:
     typer.echo("padel.toml es válido. Las carpetas están fuera del repositorio.")
     for key in missing_dirs(settings):
         typer.echo(f"Aviso: la carpeta paths.{key} todavía no existe.")
+
+
+models_app = typer.Typer(help="Pesos de los modelos (registro, descarga y verificación).")
+app.add_typer(models_app, name="models")
+
+
+def _settings_or_exit(config: Path | None) -> Settings:
+    try:
+        return load_settings(config)
+    except ConfigError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+
+def _select(names: list[str] | None) -> list[ModelSpec]:
+    if not names:
+        return list(REGISTRY)
+    known = {spec.name: spec for spec in REGISTRY}
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        typer.echo(f"Error: modelos desconocidos: {', '.join(unknown)}", err=True)
+        raise typer.Exit(code=1)
+    return [known[n] for n in names]
+
+
+@models_app.command("list")
+def models_list(config: ConfigOption = None) -> None:
+    """Lista los modelos registrados, su licencia y si están descargados y verificados."""
+    if not REGISTRY:
+        typer.echo("El registro de modelos está vacío (el detector se elige en T-04).")
+        return
+    settings = _settings_or_exit(config)
+    for spec in REGISTRY:
+        state = "instalado" if is_installed(spec, settings.paths.models_dir) else "pendiente"
+        typer.echo(f"{spec.name} {spec.version}  [{spec.licence}]  {state}  - {spec.purpose}")
+
+
+@models_app.command("download")
+def models_download(
+    names: Annotated[list[str] | None, typer.Argument(help="Modelos (por defecto, todos).")] = None,
+    config: ConfigOption = None,
+    force: Annotated[bool, typer.Option(help="Descargar aunque ya esté verificado.")] = False,
+) -> None:
+    """Descarga los pesos y verifica su SHA-256. Única operación con acceso a la red."""
+    specs = _select(names)
+    if not specs:
+        typer.echo("El registro de modelos está vacío: no hay nada que descargar.")
+        return
+    settings = _settings_or_exit(config)
+    failed = False
+    for spec in specs:
+        try:
+            download(spec, settings.paths.models_dir, force=force)
+        except DownloadError as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            failed = True
+        else:
+            typer.echo(f"{spec.name}: descargado y verificado (SHA-256).")
+    if failed:
+        raise typer.Exit(code=1)
 
 
 def main() -> None:

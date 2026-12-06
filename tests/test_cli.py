@@ -35,3 +35,14 @@ def test_config_check_ok(tmp_path: Path) -> None:
 def test_config_check_missing_file(tmp_path: Path) -> None:
     result = runner.invoke(app, ["config", "check", "--config", str(tmp_path / "padel.toml")])
     assert result.exit_code == 1
+
+
+def test_models_list_empty_registry() -> None:
+    result = runner.invoke(app, ["models", "list"])
+    assert result.exit_code == 0
+    assert "vacío" in result.output
+
+
+def test_models_download_unknown_name() -> None:
+    result = runner.invoke(app, ["models", "download", "no-existe"])
+    assert result.exit_code == 1
