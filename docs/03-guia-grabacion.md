@@ -29,3 +29,6 @@ Móvil detrás del cristal de fondo, centrado, a ~1 m de altura, grabando a trav
 - Pareja lejana: posiciones poco fiables.
 - Bola: difícil en el campo lejano.
 Sirven para montar el pipeline de extremo a extremo; para medir precisión real conviene grabar al menos un vídeo con el montaje elevado.
+
+## Qué se aprendió de la calibración (iteración 1)
+Con el montaje bajo (~1 m) la red tapa la línea de saque lejana y no hay líneas laterales pintadas, así que solo la línea de saque cercana y la central se detectan solas; el resto se marca con 4 clics (ADR 0003). Un pixel en el fondo lejano son 0,2-0,4 m. Los dos postes de la puerta del cristal en primer plano tapan franjas de imagen. Una cámara más alta (3-4 m) mejora todo esto.

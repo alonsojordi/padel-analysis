@@ -1,1 +1,1 @@
-"""Chunked video reading and FFmpeg/ffprobe wrappers."""
+"""Video metadata (ffprobe) and lightweight proxies (FFmpeg)."""

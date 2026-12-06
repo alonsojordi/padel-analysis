@@ -68,6 +68,7 @@ El repositorio es **público** (para tener CI gratuita). Todo lo que se sube lo 
 
 ## Diseño para el usuario
 - Todo lo que ve el usuario (CLI, mensajes, informe, futura app) debe ser **minimalista y fácil de usar**: pocas opciones, valores por defecto sensatos, textos claros en castellano y sin jerga técnica.
+- Toda tarea que pueda tardar más de unos segundos muestra una **barra de progreso con el tiempo estimado restante** (`padel.cli_progress.progress_bar`). La lógica informa del avance con un callback `progress(done, total)`; la CLI lo pinta.
 
 ## Convenciones de código
 - Código, identificadores y docstrings en inglés. Documentación, commits y textos para el usuario en castellano.

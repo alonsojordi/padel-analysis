@@ -8,9 +8,15 @@ from typing import Annotated
 import typer
 
 from padel import __version__
+from padel.cli_progress import progress_bar
 from padel.config import ConfigError, Settings, load_settings, missing_dirs
+from padel.core.match import MATCH_FILE, ingest, list_videos, load_match
+from padel.court.calibration import run_calibration
+from padel.court.homography import CalibrationError
 from padel.models.download import DownloadError, download, is_installed
 from padel.models.registry import REGISTRY, ModelSpec
+from padel.video.probe import ProbeError, ToolMissingError
+from padel.video.proxy import ProxyError, ProxySettings
 
 app = typer.Typer(
     name="padel",
@@ -113,6 +119,115 @@ def models_download(
             failed = True
         else:
             typer.echo(f"{spec.name}: descargado y verificado (SHA-256).")
+    if failed:
+        raise typer.Exit(code=1)
+
+
+@app.command("ingest")
+def ingest_command(
+    video: Annotated[
+        Path | None,
+        typer.Argument(help="Vídeo a importar. Sin él, importa los vídeos nuevos de videos_dir."),
+    ] = None,
+    name: Annotated[
+        str | None, typer.Option("--nombre", help="Nombre del partido (por defecto, la fecha).")
+    ] = None,
+    config: ConfigOption = None,
+) -> None:
+    """Importa un vídeo: lee sus datos y crea una copia ligera para analizar."""
+    settings = _settings_or_exit(config)
+    if video is not None:
+        videos = [video]
+    elif settings.paths.videos_dir.is_dir():
+        videos = list_videos(settings.paths.videos_dir)
+    else:
+        videos = []
+    if not videos:
+        typer.echo("No hay vídeos que importar.")
+        return
+    if name and len(videos) > 1:
+        typer.echo("Error: --nombre solo se puede usar con un vídeo.", err=True)
+        raise typer.Exit(code=1)
+
+    proxy_settings = ProxySettings(chunk_seconds=settings.processing.chunk_seconds)
+    work_dir = settings.paths.work_dir
+    work_dir.mkdir(parents=True, exist_ok=True)
+    failed = False
+    for path in videos:
+        typer.echo(f"{path.name}:")
+
+        try:
+            with progress_bar("Creando copia ligera") as report:
+                info, created = ingest(
+                    path, work_dir, name=name, settings=proxy_settings, progress=report
+                )
+        except (ToolMissingError, ProbeError, ProxyError, OSError) as exc:
+            typer.echo(f"  Error: {exc}", err=True)
+            failed = True
+            continue
+        state = "importado" if created else "ya estaba importado"
+        hdr = ", HDR convertido a color normal" if info.source.is_hdr else ""
+        typer.echo(
+            f"  {state} como '{info.name}' ({info.source.duration_s / 60:.1f} min, "
+            f"{info.proxy.height}p a {info.proxy.fps} fps{hdr})"
+        )
+    if failed:
+        raise typer.Exit(code=1)
+
+
+@app.command("calibrate")
+def calibrate_command(
+    match: Annotated[
+        str | None,
+        typer.Argument(help="Partido (nombre de su carpeta). Sin él, calibra los pendientes."),
+    ] = None,
+    manual: Annotated[bool, typer.Option("--manual", help="Marcar los puntos a mano.")] = False,
+    again: Annotated[bool, typer.Option("--repetir", help="Volver a calibrar.")] = False,
+    config: ConfigOption = None,
+) -> None:
+    """Calibra la pista: automática si es posible y, si no, marcando puntos a mano."""
+    settings = _settings_or_exit(config)
+    work_dir = settings.paths.work_dir
+    if match is not None:
+        names = [match]
+    elif work_dir.is_dir():
+        names = sorted(p.parent.name for p in work_dir.glob(f"*/{MATCH_FILE}"))
+    else:
+        names = []
+    if not names:
+        typer.echo("No hay partidos importados. Usa primero: padel ingest")
+        return
+
+    from padel.court.manual_ui import mark_points
+
+    failed = False
+    for name in names:
+        match_dir = work_dir / name
+        info = load_match(match_dir)
+        if info is None:
+            typer.echo(f"{name}: no es un partido importado.", err=True)
+            failed = True
+            continue
+        try:
+            with progress_bar("Calibrando pista") as report:
+                outcome = run_calibration(
+                    match_dir,
+                    match_dir / info.proxy.file,
+                    info.proxy.digest,
+                    manual=manual,
+                    force=again,
+                    mark_points=mark_points,
+                    progress=report,
+                )
+        except (CalibrationError, OSError) as exc:
+            typer.echo(f"{name}: Error: {exc}", err=True)
+            failed = True
+            continue
+        typer.echo(f"{name}: {outcome.message}.")
+        if outcome.overlay is not None:
+            typer.echo(f"  Comprueba que la pista dibujada encaja: {outcome.overlay}")
+        if outcome.calibration is None:
+            failed = True
     if failed:
         raise typer.Exit(code=1)
 

@@ -22,7 +22,7 @@ No es objetivo de la v0: tipo de golpe, ganadores/errores, consejos con LLM, int
 | Config y esquemas | `pydantic` + TOML (`tomllib`) | MIT | |
 | Vídeo | OpenCV (lectura y dibujo) + FFmpeg externo (proxies, clips) | Apache-2.0 / LGPL binario | FFmpeg nunca enlazado, solo invocado |
 | Inferencia CPU | ONNX Runtime | MIT | Exportar modelos a ONNX cuando sea posible |
-| Detección de jugadores | **Candidato A:** RF-DETR Nano/Small (COCO, clase persona). **Candidato B:** YOLOX o RTMDet vía `rtmlib` | Apache-2.0 | Se elige en T-04 midiendo velocidad y acierto en CPU |
+| Detección de jugadores | **Candidato A:** RF-DETR Nano/Small (COCO, clase persona). **Candidato B:** YOLOX o RTMDet vía `rtmlib` | Apache-2.0 | Se elige en T-04 midiendo velocidad y acierto en CPU (ADR 0004) |
 | Tracking | ByteTrack (implementación de `supervision` o del paquete `trackers` de Roboflow) | MIT / Apache-2.0 | Verificar licencia y API de la versión instalada |
 | Asignación de identidades | Algoritmo húngaro (`scipy`) sobre 4 identidades fijas | BSD | |
 | Calibración | Homografía con `cv2.findHomography` (RANSAC) | Apache-2.0 | |
