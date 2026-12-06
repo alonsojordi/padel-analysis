@@ -46,6 +46,8 @@ No se distribuyen con la aplicación. Además de las licencias permitidas, aquí
 ## Acciones de GitHub (CI)
 | Acción | Versión (SHA fijado en el workflow) | Licencia | Fuente |
 |---|---|---|---|
+| actions/checkout | v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`) | MIT | https://github.com/actions/checkout |
+| astral-sh/setup-uv | v10.4.2 (`36300bab3f61b84e19f32b6bd26b7897f3c7e951`) | MIT | https://github.com/astral-sh/setup-uv |
 
 ## Pesos de modelos
 Ver el registro en `src/padel/models/registry.py`. Cada peso se añade aquí también.

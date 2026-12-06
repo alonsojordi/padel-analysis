@@ -13,12 +13,21 @@ Estado: **v0 (prueba de concepto por línea de comandos)**.
 ## Puesta en marcha
 ```powershell
 git clone <url-del-repo>
-cd padel-analisis
+cd padel-analysis
 uv sync
-copy padel.toml.example padel.toml   # y edita las rutas
+copy padel.toml.example padel.toml   # y edita las rutas (fuera del repositorio)
+uv run padel config check             # valida padel.toml
 uv run padel models download          # descarga y verifica los pesos
 uv run padel --help
+git config core.hooksPath .githooks   # activa la comprobación antes de cada commit
 ```
+
+### Si el repositorio está en una carpeta sincronizada (Google Drive, OneDrive…)
+Deja el entorno virtual fuera de la carpeta sincronizada para evitar conflictos y subidas de miles de archivos. En PowerShell, una sola vez:
+```powershell
+[Environment]::SetEnvironmentVariable("UV_PROJECT_ENVIRONMENT", "$env:LOCALAPPDATA\padel-venv", "User")
+```
+Abre una terminal nueva y ejecuta `uv sync`. Ver [documentación de uv](https://docs.astral.sh/uv/concepts/projects/config/#project-environment-path).
 
 ## Flujo v0
 ```powershell

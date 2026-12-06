@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from typer.testing import CliRunner
 
 from padel import __version__
@@ -16,3 +18,20 @@ def test_version() -> None:
     result = runner.invoke(app, ["version"])
     assert result.exit_code == 0
     assert __version__ in result.output
+
+
+def test_config_check_ok(tmp_path: Path) -> None:
+    cfg = tmp_path / "padel.toml"
+    (tmp_path / "v").mkdir()
+    cfg.write_text(
+        '[paths]\nvideos_dir = "v"\nwork_dir = "w"\nmodels_dir = "m"\n', encoding="utf-8"
+    )
+    result = runner.invoke(app, ["config", "check", "--config", str(cfg)])
+    assert result.exit_code == 0, result.output
+    assert "paths.work_dir" in result.output
+    assert "paths.videos_dir" not in result.output
+
+
+def test_config_check_missing_file(tmp_path: Path) -> None:
+    result = runner.invoke(app, ["config", "check", "--config", str(tmp_path / "padel.toml")])
+    assert result.exit_code == 1
