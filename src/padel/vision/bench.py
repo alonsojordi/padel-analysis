@@ -143,7 +143,9 @@ def evaluate(
     progress: ProgressFn | None = None,
 ) -> tuple[VariantResult, list[list[Detection]]]:
     """Run ``detector`` on every frame, timing each call."""
-    region = court_region(mask)
+    # Tiles span the full height: players stand on the court but their bodies reach above it.
+    cx1, _, cx2, _ = court_region(mask)
+    region = (cx1, 0, cx2, mask.shape[0])
     times: list[float] = []
     counts: list[int] = []
     far_missing = near_missing = 0

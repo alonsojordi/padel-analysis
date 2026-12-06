@@ -245,6 +245,9 @@ def bench(
     match: Annotated[str, typer.Argument(help="Partido calibrado (nombre de su carpeta).")],
     frames: Annotated[int, typer.Option("--fotogramas", help="Fotogramas a probar.")] = 200,
     threads: Annotated[int, typer.Option("--hilos", help="Hilos de CPU (0 = todos).")] = 0,
+    views: Annotated[
+        str, typer.Option("--vistas", help="completo, mosaicos o completo,mosaicos.")
+    ] = "completo,mosaicos",
     config: ConfigOption = None,
 ) -> None:
     """Compara los detectores de personas que haya en la carpeta de modelos (T-04)."""
@@ -276,6 +279,7 @@ def bench(
             models,
             frame_count=frames,
             threads=threads,
+            variants=tuple(v.strip() for v in views.split(",")),
             progress=report,
         )
     typer.echo(f"{'modelo':14}{'vista':10}{'ms/foto':>9}{'con 4':>8}{'lejana falta':>14}")
