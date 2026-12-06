@@ -70,7 +70,26 @@ class AutoCalibration:
     def confidence(self) -> float:
         """0-1 heuristic combining line residual and coverage."""
         residual_term = float(np.exp(-self.fit.line_rms_px / 4.0))
-        return round(0.5 * residual_term + 0.5 * self.coverage, 3)
+        score = 0.5 * residual_term + 0.5 * self.coverage
+        return round(score * self.plausibility, 3)
+
+    @property
+    def plausibility(self) -> float:
+        """1.0 for a phone-like camera, 0.0 for an impossible one (e.g. 11 cm high).
+
+        A wrong line choice makes the fit collapse into such cameras while the residual
+        stays small, so the line residual alone gives a misleading high confidence.
+        """
+        p = self.fit.camera.params
+        width = self.fit.camera.image_size[0]
+        ok = (
+            0.4 * width <= p.focal_px <= 2.2 * width
+            and 0.4 <= p.z <= 5.0
+            and -8.0 <= p.y <= 1.5
+            and abs(p.pitch_deg) <= 30
+            and abs(p.roll_deg) <= 8
+        )
+        return 1.0 if ok else 0.0
 
 
 def median_background(frames: Sequence[Image]) -> Image:
