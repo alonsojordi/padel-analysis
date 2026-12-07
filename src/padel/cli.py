@@ -203,7 +203,7 @@ def calibrate_command(
         typer.echo("No hay partidos importados. Usa primero: padel ingest")
         return
 
-    from padel.court.manual_ui import mark_points
+    from padel.court.manual_ui import mark_points, mark_sides
 
     failed = False
     for name in names:
@@ -232,6 +232,7 @@ def calibrate_command(
                     manual=manual,
                     force=again,
                     mark_points=mark_points,
+                    mark_sides=mark_sides,
                     progress=report,
                 )
         except (CalibrationError, OSError) as exc:

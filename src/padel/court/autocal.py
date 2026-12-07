@@ -26,6 +26,7 @@ from padel.court.camera import (
     CameraFit,
     LineObservation,
     PointObservation,
+    SideObservation,
     fit_camera,
 )
 from padel.court.geometry import (
@@ -481,6 +482,7 @@ def semi_calibrate(
     frames: Sequence[Image],
     clicks: dict[KeypointName, Point],
     found: dict[str, DetectedLine] | None = None,
+    side_clicks: dict[str, Point] | None = None,
 ) -> AutoCalibration:
     """Camera fit from the two reliable painted lines plus a few clicked floor points.
 
@@ -505,7 +507,14 @@ def semi_calibrate(
     fit = fit_camera((w, h), observations, points)
     sidelines: list[DetectedLine] = []
     notes: list[str] = []
-    if "NL" in clicks and "NR" in clicks:
+    if side_clicks:
+        sides = [
+            SideObservation(0.0 if name.startswith("L") else WIDTH, pixel)
+            for name, pixel in side_clicks.items()
+        ]
+        fit = fit_camera((w, h), observations, points, sides=sides)
+        notes.append(f"{len(sides)} puntos de borde marcados por el usuario")
+    if not side_clicks and "NL" in clicks and "NR" in clicks:
         net_line = line_through_points(clicks["NL"], clicks["NR"])
         left_side, right_side = detect_sidelines(background, near, centre, net_line)
         extra = [
