@@ -55,3 +55,13 @@ def test_hit_times_finds_clicks() -> None:
     found = hit_times(x, rate)
     assert len(found) == 3
     assert np.allclose(found, [2.0, 4.5, 7.0], atol=0.1)
+
+
+def test_score_points() -> None:
+    from padel.eval.points_eval import score_points
+    from padel.points.segment import Point
+
+    found = [Point(10.0, 20.0, 0.8, 1.0), Point(30.0, 31.0, 0.3, 1.0)]
+    score = score_points(found, [(11.0, 21.5), (50.0, 60.0)])
+    assert (score.reference, score.detected, score.matched) == (2, 2, 1)
+    assert score.recall == 0.5 and score.precision == 0.5

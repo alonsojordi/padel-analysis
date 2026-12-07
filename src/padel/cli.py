@@ -474,6 +474,10 @@ def eval_cmd(
     sample: Annotated[
         bool, typer.Option("--muestra", help="Genera 20 imágenes para comprobar identidades.")
     ] = False,
+    check_points: Annotated[
+        bool,
+        typer.Option("--puntos", help="Compara los puntos detectados con points_truth.csv."),
+    ] = False,
     config: ConfigOption = None,
 ) -> None:
     """Comprueba las identidades: genera la muestra o calcula el acierto del CSV rellenado."""
@@ -482,6 +486,24 @@ def eval_cmd(
 
     settings = _settings_or_exit(config)
     match_dir = settings.paths.work_dir / match
+    if check_points:
+        from padel.eval.points_eval import POINTS_TRUTH_FILE, load_truth, score_points
+        from padel.points.segment import load_points
+
+        truth_file = match_dir / POINTS_TRUTH_FILE
+        found = load_points(match_dir)
+        if found is None or not truth_file.is_file():
+            typer.echo(
+                f"Hacen falta: padel points y {POINTS_TRUTH_FILE} (start_s,end_s).", err=True
+            )
+            raise typer.Exit(code=1)
+        score = score_points(found, load_truth(truth_file))
+        typer.echo(
+            f"Puntos acertados (inicio y fin a ±2 s): {score.matched} de {score.reference} "
+            f"({score.recall:.0%}). Detectados: {score.detected} "
+            f"(sobran {score.detected - score.matched})."
+        )
+        return
     info = load_match(match_dir)
     tracks = load_tracks(match_dir) if info else None
     if info is None or tracks is None:
