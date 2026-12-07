@@ -68,3 +68,18 @@ Límites conocidos:
 - **Velocidad punta y sprints (17-27 km/h; 8-57 sprints) probablemente sobreestimados**: el ruido de posición (sobre todo en la mitad lejana) suma velocidad. Sin verificar contra una distancia conocida.
 - Pendiente: comprobar la distancia recorrida con tramos de longitud conocida (objetivo error < 15 % en la pareja cercana).
 - Las identidades J1-J4 son por partido: las parejas salen distintas entre partidos (J1-J3 en dos, J1-J2 en el otro) porque cada partido asigna sus propios colores.
+
+### Iteración 5 — puntos (7 dic 2026, primera versión)
+`padel points PARTIDO` busca los puntos con el sonido de los golpes (el audio se extrae del vídeo original, queda en la carpeta del partido y no sale del ordenador) y el movimiento de los jugadores. Un punto empieza en el primer golpe tras un silencio de más de 4 s y acaba 1 s después del último golpe. Cada punto lleva una confianza (golpes y ritmo, más contraste de movimiento).
+
+| Partido | Duración | Solo movimiento | Con sonido |
+|---|---|---|---|
+| 1158 | 11,9 min | 10 puntos, muchos pegados | 27 puntos |
+| 1140 | 16,9 min | 13 | 34 |
+| 1210 | 25,7 min | 13 | 61 |
+
+Solo con el movimiento, de los 4 jugadores no se distinguen bien el punto y la pausa: se juntaban varios puntos. El sonido separa mucho mejor (silencios claros entre puntos).
+
+**Aún sin medir el acierto**: no hay verdad de referencia. Mirando fotogramas cada 2 s sin ver la bola no se pueden marcar inicios y finales a ±2 s con fiabilidad. `padel eval PARTIDO --puntos` compara con un `points_truth.csv` (`start_s,end_s`) en la carpeta del partido.
+
+Límites conocidos: algunos puntos salen muy largos (de 46 a 59 s) porque varios puntos seguidos con menos de 4 s de silencio se juntan; hay golpes de otras pistas y ruido que pueden crear puntos falsos cortos (de baja confianza).

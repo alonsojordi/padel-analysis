@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Annotated
 
@@ -425,11 +426,57 @@ def metrics_cmd(
     typer.echo(f"Mapas de calor en: {out}")
 
 
+@app.command("points")
+def points_cmd(
+    match: Annotated[str, typer.Argument(help="Partido con métricas (padel metrics).")],
+    config: ConfigOption = None,
+) -> None:
+    """Busca el inicio y el final de cada punto a partir del movimiento de los jugadores (T-40)."""
+    from padel.metrics.positions import load_positions
+    from padel.points.audio import AUDIO_FILE, extract_audio, load_hits
+    from padel.points.segment import find_points, save_points, smooth_activity
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    pos = load_positions(match_dir)
+    if pos is None:
+        typer.echo("Calcula antes las posiciones: padel metrics", err=True)
+        raise typer.Exit(code=1)
+    hits = None
+    info = load_match(match_dir)
+    wav = match_dir / AUDIO_FILE
+    if info is not None and not wav.is_file():
+        source = settings.paths.videos_dir / info.source_file
+        if source.is_file():
+            with contextlib.suppress(OSError):
+                extract_audio(source, wav)
+    if wav.is_file():
+        hits = load_hits(wav)
+    else:
+        typer.echo("Sin audio: uso solo el movimiento de los jugadores (menos fiable).")
+    found = find_points(pos, hits)
+    save_points(match_dir, found)
+    act = smooth_activity(pos)
+    rows = ["t,actividad"] + [f"{t:.1f},{a:.2f}" for t, a in zip(pos.t, act, strict=True)]
+    (match_dir / "activity.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    typer.echo(f"Puntos encontrados: {len(found)}")
+    for k, p in enumerate(found, 1):
+        typer.echo(
+            f"  {k:2d}. {p.start // 60:.0f}:{p.start % 60:04.1f} - "
+            f"{p.end // 60:.0f}:{p.end % 60:04.1f} ({p.end - p.start:4.1f} s, "
+            f"confianza {p.confidence:.0%})"
+        )
+
+
 @app.command("eval")
 def eval_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],
     sample: Annotated[
         bool, typer.Option("--muestra", help="Genera 20 imágenes para comprobar identidades.")
+    ] = False,
+    check_points: Annotated[
+        bool,
+        typer.Option("--puntos", help="Compara los puntos detectados con points_truth.csv."),
     ] = False,
     config: ConfigOption = None,
 ) -> None:
@@ -439,6 +486,24 @@ def eval_cmd(
 
     settings = _settings_or_exit(config)
     match_dir = settings.paths.work_dir / match
+    if check_points:
+        from padel.eval.points_eval import POINTS_TRUTH_FILE, load_truth, score_points
+        from padel.points.segment import load_points
+
+        truth_file = match_dir / POINTS_TRUTH_FILE
+        found = load_points(match_dir)
+        if found is None or not truth_file.is_file():
+            typer.echo(
+                f"Hacen falta: padel points y {POINTS_TRUTH_FILE} (start_s,end_s).", err=True
+            )
+            raise typer.Exit(code=1)
+        score = score_points(found, load_truth(truth_file))
+        typer.echo(
+            f"Puntos acertados (inicio y fin a ±2 s): {score.matched} de {score.reference} "
+            f"({score.recall:.0%}). Detectados: {score.detected} "
+            f"(sobran {score.detected - score.matched})."
+        )
+        return
     info = load_match(match_dir)
     tracks = load_tracks(match_dir) if info else None
     if info is None or tracks is None:
