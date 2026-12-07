@@ -34,3 +34,12 @@ def test_report_has_warning_players_points_and_embedded_map(tmp_path: Path) -> N
 def test_report_without_points(tmp_path: Path) -> None:
     html = render_report("x", MatchMetrics(players=[], pairs=[]), None, tmp_path)
     assert "—" in html
+
+
+def test_report_links_only_existing_clips(tmp_path: Path) -> None:
+    (tmp_path / "clips").mkdir()
+    (tmp_path / "clips" / "punto-01.mp4").write_bytes(b"x")
+    points = [Point(10.0, 25.0, 0.9, 1.0), Point(70.0, 75.0, 0.9, 0.5)]
+    html = render_report("x", MatchMetrics(players=[], pairs=[]), points, tmp_path)
+    assert 'href="clips/punto-01.mp4"' in html
+    assert "punto-02.mp4" not in html

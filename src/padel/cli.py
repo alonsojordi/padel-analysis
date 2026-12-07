@@ -472,18 +472,33 @@ def points_cmd(
 def report_cmd(
     match: Annotated[str, typer.Argument(help="Partido con métricas (padel metrics).")],
     config: ConfigOption = None,
+    clips: Annotated[
+        bool, typer.Option("--clips/--sin-clips", help="Crear un clip por punto.")
+    ] = True,
     open_browser: Annotated[
         bool, typer.Option("--abrir/--no-abrir", help="Abrir al terminar.")
     ] = True,
 ) -> None:
-    """Crea report.html: una página con los resultados del partido (versión preliminar)."""
+    """Crea report.html con los resultados del partido y un clip por punto (versión preliminar)."""
     import webbrowser
 
+    from padel.points.segment import load_points
     from padel.report.html import write_report
+    from padel.video.clips import ClipError, make_clips
+    from padel.video.proxy import PROXY_NAME
 
     settings = _settings_or_exit(config)
     match_dir = settings.paths.work_dir / match
-    path = write_report(match_dir, match) if match_dir.is_dir() else None
+    info = load_match(match_dir)
+    points = load_points(match_dir) if info else None
+    proxy = match_dir / PROXY_NAME
+    if clips and info is not None and points and proxy.is_file():
+        try:
+            with progress_bar("Creando clips de los puntos") as report:
+                make_clips(match_dir, proxy, points, info.source.duration_s, report)
+        except (ClipError, ToolMissingError) as exc:
+            typer.echo(f"{exc} Sigo sin clips.", err=True)
+    path = write_report(match_dir, match) if info is not None else None
     if path is None:
         typer.echo("Calcula antes las métricas: padel metrics", err=True)
         raise typer.Exit(code=1)
