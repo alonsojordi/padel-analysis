@@ -4,8 +4,8 @@ Fecha: 7 dic 2026 · Estado: aceptada (a revisar con más partidos)
 
 ## Contexto
 Primera prueba (partido de 11,9 min): con seguimiento solo por posición, **28 %** de identidades
-correctas; con color de ropa aprendido sobre la marcha, **53 %**, y con el método final, **97 %** (67 de 69
-comprobaciones; un solo partido, el mismo con el que se ajustó: ver validación en docs/06). Fallos observados: público sentado dentro del margen de la máscara tomado por jugador;
+correctas; con color de ropa aprendido sobre la marcha, **53 %**, y con el método final, **97 %** en el partido con el que
+se ajustó y **94 %** y **100 %** en los otros dos sin ajustar nada más (docs/06). Fallos observados: público sentado dentro del margen de la máscara tomado por jugador;
 las etiquetas saltan de persona cuando dos compañeros se cruzan; descansos y cambios de lado
 contados como juego; tras un cambio de lado nada sigue a su persona.
 
@@ -52,4 +52,5 @@ la detección.
   habrá que apoyarse en la posición; sin probar todavía.
 - Una nueva versión del descriptor de color no obliga a repetir la detección: se recalculan
   solo los colores (unos minutos).
-- Los parámetros se ajustaron con un partido; hay que validarlos con más.
+- Los tres partidos de prueba tienen los mismos 4 jugadores: hay que validar con otros jugadores
+  y con parejas que vistan igual.

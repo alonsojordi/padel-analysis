@@ -48,5 +48,13 @@ Identidades correctas (20 fotogramas al azar en juego del partido de 11,9 min, r
 | 4 | + refinado con restricciones, filtro de objetos fijos | 71 % (46 de 65) |
 | 5 | + descarte de celdas muy ocupadas (objeto fijo tras la red) | **97 % (67 de 69)** |
 
-Causas de los fallos que se fueron corrigiendo: público y objetos fijos detrás de la red tomados por jugadores; etiquetas que saltan al cruzarse los compañeros; colores de dos jugadores mezclados en el primer agrupamiento; descanso contado como juego. Quedan 2 fallos, al final del partido, entre los dos jugadores con ropa azul parecida. Detalle y riesgos en el ADR 0006. Los parámetros se ajustaron con este partido: pendiente de validar con los otros dos.
+Causas de los fallos que se fueron corrigiendo: público y objetos fijos detrás de la red tomados por jugadores; etiquetas que saltan al cruzarse los compañeros; colores de dos jugadores mezclados en el primer agrupamiento; descanso contado como juego. Quedan 2 fallos, al final del partido, entre los dos jugadores con ropa azul parecida. Detalle y riesgos en el ADR 0006. Los parámetros se ajustaron con este partido; validación en los otros dos (sin ajustar nada más):
+
+| Partido | Duración | Detección | Correctas | Cambios de lado | Etiquetas sobre algo que no es jugador |
+|---|---|---|---|---|---|
+| A (11,9 min) | 11,9 min | ~52 min | 97 % (67 de 69) | 1 | 0 |
+| B (16,9 min) | 16,9 min | ~74 min | 94 % (65 de 69) | 1 | 0 |
+| C (25,7 min) | 25,7 min | ~110 min | 100 % (69 de 69) | 4 | 0 |
+
+Fallos que quedan (B): un intercambio breve de dos jugadores durante el cambio de lado, que se corrige solo, y un jugador medio tapado por el poste de la puerta. Los tres partidos tienen los mismos 4 jugadores: falta probar con otros jugadores y con parejas que vistan igual. El descanso queda casi siempre fuera de los tramos; el paseo del cambio de lado (10-15 s) aún cuenta como juego.
 
