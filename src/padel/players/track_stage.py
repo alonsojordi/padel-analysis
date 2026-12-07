@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from padel.court.homography import Homography
@@ -13,9 +14,13 @@ from padel.players.identity import Candidate, Frame, TrackResult, track_players
 
 TRACKS_FILE = "tracks.json"
 SEGMENTS_FILE = "segments.json"
-MIN_SEEN_FOR_PLAY = 3  # identities seen in a sample for it to count as "playing"
-MAX_GAP_S = 3.0
-MIN_SEGMENT_S = 20.0
+MIN_SEEN_FOR_PLAY = 2  # identities seen in a sample for it to count as "playing"
+MAX_GAP_S = 6.0
+MIN_SEGMENT_S = 10.0
+COURT_MARGIN_M = 0.4  # people with their feet farther outside the court are not players
+STATIC_CELL_M = 1.0
+STATIC_MAX_SPREAD_M = 0.2
+STATIC_FRACTION = 0.3  # a 1 m cell occupied in this share of all samples is a spectator
 
 
 class Segment(BaseModel):
@@ -42,10 +47,46 @@ def candidates_for(sample: Sample, homography: Homography) -> list[Candidate]:
         return []
     feet = [((b[0] + b[2]) / 2, b[3]) for b in sample.boxes]
     court = homography.to_court(feet)
+    looks = sample.looks or [None] * len(sample.boxes)
     return [
-        Candidate(x=float(cx), y=float(cy), score=b[4], box=(b[0], b[1], b[2], b[3]))
-        for (cx, cy), b in zip(court, sample.boxes, strict=True)
+        Candidate(x=float(cx), y=float(cy), score=b[4], box=(b[0], b[1], b[2], b[3]), look=look)
+        for (cx, cy), b, look in zip(court, sample.boxes, looks, strict=True)
+        if -COURT_MARGIN_M <= cx <= 10 + COURT_MARGIN_M
+        and -COURT_MARGIN_M <= cy <= 20 + COURT_MARGIN_M
     ]
+
+
+def _cell(c: Candidate) -> tuple[int, int]:
+    return int(c.x // STATIC_CELL_M), int(c.y // STATIC_CELL_M)
+
+
+def static_cells(per_sample: list[list[Candidate]]) -> set[tuple[int, int]]:
+    """Cells where someone is found in a large share of all samples AND hardly moves.
+
+    Spectators sit still (feet jitter of a few centimetres); players, even when waiting, move
+    around inside the cell. Both conditions are needed so that a player who often stands in the
+    same area is not removed.
+    """
+    if not per_sample:
+        return set()
+    counts: dict[tuple[int, int], int] = {}
+    points: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    for cands in per_sample:
+        seen_here: set[tuple[int, int]] = set()
+        for c in cands:
+            cell = _cell(c)
+            if cell not in seen_here:
+                seen_here.add(cell)
+                counts[cell] = counts.get(cell, 0) + 1
+            points.setdefault(cell, []).append((c.x, c.y))
+    fixed: set[tuple[int, int]] = set()
+    for cell, n in counts.items():
+        if n / len(per_sample) < STATIC_FRACTION:
+            continue
+        xs, ys = zip(*points[cell], strict=True)
+        if max(float(np.std(xs)), float(np.std(ys))) <= STATIC_MAX_SPREAD_M:
+            fixed.add(cell)
+    return fixed
 
 
 def play_segments(frames: list[Frame]) -> list[Segment]:
@@ -80,7 +121,14 @@ def play_segments(frames: list[Frame]) -> list[Segment]:
 def run_track(match_dir: Path, homography: Homography) -> Tracks:
     """Track identities over all detected chunks and write ``tracks.json``."""
     samples = load_samples(match_dir)
-    result = track_players([(s.t, candidates_for(s, homography)) for s in samples])
+    per_sample = [candidates_for(s, homography) for s in samples]
+    fixed = static_cells(per_sample)
+    result = track_players(
+        [
+            (s.t, [c for c in cands if _cell(c) not in fixed])
+            for s, cands in zip(samples, per_sample, strict=True)
+        ]
+    )
     tracks = Tracks(result=result, segments=play_segments(result.frames))
     tmp = match_dir / (TRACKS_FILE + ".part")
     tmp.write_text(tracks.model_dump_json(), encoding="utf-8")

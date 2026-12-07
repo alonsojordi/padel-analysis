@@ -17,6 +17,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from padel.court.homography import Homography, court_mask
+from padel.players.appearance import describe
 from padel.vision.bench import court_region
 from padel.vision.detector import Detection, Image, PlayerDetector, detect_tiled
 
@@ -36,6 +37,7 @@ class DetectSettings(BaseModel):
     chunk_seconds: int
     source_fps: int
     proxy_digest: str
+    appearance: str = "colour-v1"
 
     def digest(self) -> str:
         return hashlib.sha256(self.model_dump_json().encode()).hexdigest()[:16]
@@ -46,6 +48,7 @@ class Sample(BaseModel):
 
     t: float
     boxes: list[tuple[float, float, float, float, float]]  # x1, y1, x2, y2, score
+    looks: list[tuple[float, ...] | None] = []  # clothing colour per box (ADR 0006)
 
 
 class Chunk(BaseModel):
@@ -147,6 +150,7 @@ def run_detect(
                     Sample(
                         t=target / settings.source_fps,
                         boxes=[(d.x1, d.y1, d.x2, d.y2, d.score) for d in kept],
+                        looks=[describe(image, (d.x1, d.y1, d.x2, d.y2)) for d in kept],
                     )
                 )
                 done += 1

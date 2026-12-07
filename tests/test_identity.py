@@ -87,17 +87,46 @@ def test_crossing_players_are_marked_doubtful() -> None:
     assert any(p.doubtful for f in result.frames for p in f.players if p.player_id in ("J1", "J2"))
 
 
-def test_identities_are_given_again_after_a_long_gap() -> None:
+LOOKS = {
+    pid: tuple(1.0 if k == n else 0.0 for k in range(21))
+    for n, pid in enumerate(("J1", "J2", "J3", "J4"))
+}
+
+
+def look_cand(x: float, y: float, pid: str) -> Candidate:
+    return Candidate(x=x, y=y, score=0.9, box=(x, y, x + 1, y + 2), look=LOOKS[pid])
+
+
+def test_colour_keeps_identities_when_partners_cross() -> None:
     samples = []
     for k in range(40):
         t = k * DT
-        samples.append((t, [cand(*START[p]) for p in START]))
-    for k in range(40, 90):  # play stops: nobody on court for 10 s
-        samples.append((k * DT, []))
-    for k in range(90, 100):
-        samples.append((k * DT, [cand(*START[p]) for p in START]))
+        a = 2.5 + 5.0 * (k / 39)  # J1 walks right
+        b = 7.5 - 5.0 * (k / 39)  # J2 walks left, passing through J1
+        cands = [
+            look_cand(a, 4.0, "J1"),
+            look_cand(b, 4.2, "J2"),
+            look_cand(2.5, 16, "J3"),
+            look_cand(7.5, 16, "J4"),
+        ]
+        samples.append((t, cands))
     result = track_players(samples)
-    assert len(result.identity_breaks) == 1
-    assert result.identity_breaks[0] >= 90 * DT - 1e-6
-    last = result.frames[-1]
-    assert [p.player_id for p in last.players if p.state == "seen"] == ["J1", "J2", "J3", "J4"]
+    last = {p.player_id: p for p in result.frames[-1].players}
+    assert last["J1"].x is not None and last["J1"].x > 6.5  # J1 ended on the right
+    assert last["J2"].x is not None and last["J2"].x < 3.5
+
+
+def test_identities_survive_a_pause_and_a_change_of_sides() -> None:
+    samples = []
+    for k in range(40):
+        samples.append((k * DT, [look_cand(*START[p], p) for p in START]))
+    for k in range(40, 120):  # play stops: nobody on court for 16 s
+        samples.append((k * DT, []))
+    swapped = {"J1": START["J3"], "J2": START["J4"], "J3": START["J1"], "J4": START["J2"]}
+    for k in range(120, 130):  # teams have changed sides
+        samples.append((k * DT, [look_cand(*swapped[p], p) for p in START]))
+    result = track_players(samples)
+    last = {p.player_id: p for p in result.frames[-1].players}
+    assert all(p.state == "seen" for p in last.values())
+    assert last["J1"].y is not None and last["J1"].y > 10  # J1 now on the far side
+    assert last["J3"].y is not None and last["J3"].y < 10

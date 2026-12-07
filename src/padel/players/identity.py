@@ -6,8 +6,8 @@ an exhaustive assignment (at most 4 identities x 8 candidates, so it is cheap an
 
 Identities are given automatically at the first sample with two players on each half of the
 court: J1 near-left, J2 near-right, J3 far-left, J4 far-right (as seen by the camera). They are
-labels only: no appearance, face or biometric data is used. If play stops and the players are
-lost for a while, identities are given again and an identity break is recorded.
+labels only. A coarse clothing-colour histogram (ADR 0006; no faces, no body recognition) helps
+keep partners apart when they cross and recovers identities after pauses and side changes.
 """
 
 from __future__ import annotations
@@ -19,6 +19,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from padel.players.appearance import Look, blend, distance
+
 NET_Y = 10.0
 PLAYER_IDS = ("J1", "J2", "J3", "J4")
 MAX_SPEED_MPS = 8.0  # faster than any player: used to gate matches
@@ -26,7 +28,11 @@ BASE_GATE_M = 1.2
 MAX_GATE_M = 12.0
 DUPLICATE_M = 0.7  # two detections closer than this are the same person (tile overlap)
 MAX_CANDIDATES = 8
-LOST_RESET_S = 8.0  # identities lost this long (3 or more of them) are given again
+APPEARANCE_WEIGHT_M = 4.0  # metres of cost per unit of colour distance
+LOST_FULL_S = 6.0  # after this long unseen, position no longer counts, only colour
+LOST_START_S = 2.0
+LOOK_ALPHA = 0.1
+APP_VETO = 0.85  # colour distance above this is never accepted unless nothing else is close
 CROSSING_M = 1.5  # two identities closer than this may be swapped
 AMBIGUOUS_M = 1.0  # a second candidate this close to the match makes it doubtful
 VELOCITY_SMOOTHING = 0.5
@@ -43,6 +49,7 @@ class Candidate(BaseModel):
     y: float
     score: float
     box: tuple[float, float, float, float]
+    look: Look | None = None
 
 
 class PlayerState(BaseModel):
@@ -95,8 +102,9 @@ def initial_assignment(candidates: Sequence[Candidate]) -> dict[str, Candidate] 
 class _Track:
     """Motion state of one identity."""
 
-    def __init__(self, x: float, y: float, t: float) -> None:
+    def __init__(self, x: float, y: float, t: float, look: Look | None) -> None:
         self.x, self.y = x, y
+        self.look = look
         self.vx = self.vy = 0.0
         self.t_seen = t
         self.t_update = t
@@ -110,7 +118,14 @@ class _Track:
         gap = t - self.t_seen
         return min(BASE_GATE_M + MAX_SPEED_MPS * gap, MAX_GATE_M)
 
-    def update(self, cand: Candidate, t: float) -> None:
+    def position_weight(self, t: float) -> float:
+        """1 while recently seen, fading to 0 when lost for a long time."""
+        gap = t - self.t_seen
+        return min(max((LOST_FULL_S - gap) / (LOST_FULL_S - LOST_START_S), 0.0), 1.0)
+
+    def update(self, cand: Candidate, t: float, learn: bool) -> None:
+        if learn and cand.look is not None:
+            self.look = cand.look if self.look is None else blend(self.look, cand.look, LOOK_ALPHA)
         dt = max(t - self.t_seen, 1e-3)
         if dt <= 1.0:
             vx, vy = (cand.x - self.x) / dt, (cand.y - self.y) / dt
@@ -158,55 +173,66 @@ def best_assignment(costs: list[list[float]], gates: list[float]) -> list[int | 
     return list(best[1])
 
 
+def _crossing(players: list[PlayerState]) -> set[str]:
+    """Identities that are close to another one (they may have been swapped)."""
+    located = [(p.player_id, (p.x, p.y)) for p in players if p.x is not None and p.y is not None]
+    close: set[str] = set()
+    for (a, pa), (b, pb) in itertools.combinations(located, 2):
+        if pa[0] is not None and math.dist(pa, pb) < CROSSING_M:
+            close.update((a, b))
+    return close
+
+
 def track_players(samples: Sequence[tuple[float, Sequence[Candidate]]]) -> TrackResult:
     """Run the identity tracker over ``(time, candidates)`` samples in time order."""
     tracks: dict[str, _Track] = {}
     frames: list[Frame] = []
-    breaks: list[float] = []
-    ever_set = False
+    ids = list(PLAYER_IDS)
     for t, raw in samples:
         cands = merge_duplicates(raw)
         if not tracks:
             first = initial_assignment(cands)
             if first is None:
                 frames.append(
-                    Frame(
-                        t=t, players=[PlayerState(player_id=p, state="unset") for p in PLAYER_IDS]
-                    )
+                    Frame(t=t, players=[PlayerState(player_id=p, state="unset") for p in ids])
                 )
                 continue
-            tracks = {pid: _Track(c.x, c.y, t) for pid, c in first.items()}
-            if ever_set:
-                breaks.append(t)
-            ever_set = True
+            tracks = {pid: _Track(c.x, c.y, t, c.look) for pid, c in first.items()}
             frames.append(
                 Frame(
                     t=t,
                     players=[
-                        PlayerState(
-                            player_id=pid,
-                            state="seen",
-                            x=c.x,
-                            y=c.y,
-                            box=c.box,
-                            doubtful=bool(breaks) and breaks[-1] == t,
-                        )
+                        PlayerState(player_id=pid, state="seen", x=c.x, y=c.y, box=c.box)
                         for pid, c in first.items()
                     ],
                 )
             )
             continue
 
-        ids = list(PLAYER_IDS)
-        preds = {pid: tracks[pid].predict(t) for pid in ids}
-        gates = [tracks[pid].gate(t) for pid in ids]
-        costs = [
-            [math.hypot(c.x - preds[pid][0], c.y - preds[pid][1]) for c in cands] for pid in ids
+        weights = [tracks[pid].position_weight(t) for pid in ids]
+        gates = [
+            tracks[pid].gate(t) if w > 0 else MAX_GATE_M
+            for pid, w in zip(ids, weights, strict=True)
         ]
-        if not cands:
-            choice: list[int | None] = [None] * len(ids)
-        else:
-            choice = best_assignment(costs, gates)
+        costs: list[list[float]] = []
+        for pid, w in zip(ids, weights, strict=True):
+            trk = tracks[pid]
+            px, py = trk.predict(t)
+            row = []
+            for c in cands:
+                dist = math.hypot(c.x - px, c.y - py)
+                app = distance(trk.look, c.look)
+                weight_app = APPEARANCE_WEIGHT_M * (1 + 2 * (1 - w))
+                row.append(w * dist + weight_app * app if app <= APP_VETO else math.inf)
+            costs.append(row)
+        # Gates apply to the combined cost (position part for recent identities).
+        gate_costs = [
+            g + APPEARANCE_WEIGHT_M * (1 + 2 * (1 - w)) * 0.5
+            for g, w in zip(gates, weights, strict=True)
+        ]
+        choice: list[int | None] = (
+            [None] * len(ids) if not cands else best_assignment(costs, gate_costs)
+        )
 
         players: list[PlayerState] = []
         for i, pid in enumerate(ids):
@@ -214,40 +240,23 @@ def track_players(samples: Sequence[tuple[float, Sequence[Candidate]]]) -> Track
             idx = choice[i]
             if idx is None:
                 trk.coast(t)
-                players.append(
-                    PlayerState(player_id=pid, state="predicted", x=trk.x, y=trk.y, doubtful=False)
-                )
+                players.append(PlayerState(player_id=pid, state="predicted", x=trk.x, y=trk.y))
                 continue
             cand = cands[idx]
-            doubtful = costs[i][idx] > 0.5 * gates[i] or any(
+            neighbours = any(
                 j != idx and math.hypot(cands[j].x - cand.x, cands[j].y - cand.y) < AMBIGUOUS_M
                 for j in range(len(cands))
             )
-            trk.update(cand, t)
+            doubtful = costs[i][idx] > 0.5 * gate_costs[i] or neighbours
+            trk.update(cand, t, learn=not doubtful and weights[i] >= 1.0)
             players.append(
                 PlayerState(
                     player_id=pid, state="seen", x=cand.x, y=cand.y, box=cand.box, doubtful=doubtful
                 )
             )
-        # Identities that cross (close together) may have been swapped: mark them doubtful.
-        positions = {
-            p.player_id: (p.x, p.y) for p in players if p.x is not None and p.y is not None
-        }
-        close = {
-            a
-            for a, b in itertools.combinations(positions, 2)
-            if math.dist(positions[a], positions[b]) < CROSSING_M
-        } | {
-            b
-            for a, b in itertools.combinations(positions, 2)
-            if math.dist(positions[a], positions[b]) < CROSSING_M
-        }
+        close = _crossing(players)
         players = [
             p.model_copy(update={"doubtful": True}) if p.player_id in close else p for p in players
         ]
         frames.append(Frame(t=t, players=players))
-
-        lost = sum(1 for pid in ids if t - tracks[pid].t_seen > LOST_RESET_S)
-        if lost >= 3:
-            tracks = {}
-    return TrackResult(frames=frames, identity_breaks=breaks)
+    return TrackResult(frames=frames, identity_breaks=[])

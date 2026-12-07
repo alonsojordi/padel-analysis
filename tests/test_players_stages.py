@@ -10,7 +10,10 @@ import numpy as np
 
 from padel.court.homography import Homography
 from padel.players.detect_stage import (
+    DETECTIONS_DIR,
+    Chunk,
     DetectSettings,
+    Sample,
     chunk_is_current,
     load_samples,
     run_detect,
@@ -18,7 +21,13 @@ from padel.players.detect_stage import (
 )
 from padel.players.identity import Frame, PlayerState
 from padel.players.identity_eval import score_checks
-from padel.players.track_stage import MIN_SEGMENT_S, candidates_for, play_segments, run_track
+from padel.players.track_stage import (
+    MIN_SEGMENT_S,
+    candidates_for,
+    play_segments,
+    run_track,
+    static_cells,
+)
 from padel.vision.detector import Detection
 from tests.court_synth import camera_homography
 
@@ -38,16 +47,25 @@ def homography() -> Homography:
 
 
 class FourPeople:
-    """Finds the four players at fixed court positions in every frame."""
+    """Finds the four players in every frame; they keep moving, so they are not spectators."""
 
     def __init__(self, hom: Homography) -> None:
-        feet = hom.to_image([(2.5, 4.0), (7.5, 4.0), (2.5, 16.0), (7.5, 16.0)])
-        self.dets = [Detection(x1=x - 8, y1=y - 40, x2=x + 8, y2=y, score=0.9) for x, y in feet]
+        self.hom = hom
         self.calls = 0
 
     def detect(self, frame: Any) -> list[Detection]:
         self.calls += 1
-        return self.dets
+        shift = 2.0 * abs(((0.0731 * self.calls) % 2) - 1) - 1.0  # triangle waves: always moving
+        lift = abs(((0.0377 * self.calls + 0.3) % 2) - 1) - 0.5
+        feet = self.hom.to_image(
+            [
+                (2.5 + shift, 4.0 + lift),
+                (7.5 - shift, 4.0 - lift),
+                (2.5 + shift, 16.0 - lift),
+                (7.5 - shift, 16.0 + lift),
+            ]
+        )
+        return [Detection(x1=x - 8, y1=y - 40, x2=x + 8, y2=y, score=0.9) for x, y in feet]
 
 
 def settings() -> DetectSettings:
@@ -84,17 +102,34 @@ def test_detect_stage_is_resumable_and_tracks(tmp_path: Path) -> None:
     other = cfg.model_copy(update={"player_fps": 1})
     assert not chunk_is_current(tmp_path, 0, other)
 
-    samples = load_samples(tmp_path)
-    assert len(samples) >= 55
+    assert len(load_samples(tmp_path)) >= 55
+
+
+def test_track_stage_ignores_a_fixed_spectator(tmp_path: Path) -> None:
+    hom = homography()
+    rng = np.random.default_rng(3)
+    base = np.array([(2.5, 4.0), (7.5, 4.0), (2.5, 16.0), (7.5, 16.0)])
+    pos = base.copy()
+    samples = []
+    for k in range(240):  # 2 minutes at 2 samples/s
+        pos = np.clip(pos + rng.normal(0, 0.25, pos.shape) + 0.05 * (base - pos), 0.5, [9.5, 19.5])
+        people = [*pos.tolist(), [10.2, 9.0]]  # the last one sits still behind the fence
+        feet = hom.to_image(people)
+        boxes = [(x - 8, y - 40, x + 8, y, 0.9) for x, y in feet]
+        samples.append(Sample(t=k * 0.5, boxes=boxes))
+    out = tmp_path / DETECTIONS_DIR
+    out.mkdir()
+    chunk = Chunk(settings_digest="x", index=0, samples=samples)
+    (out / "chunk_0000.json").write_text(chunk.model_dump_json(), encoding="utf-8")
+    cells = static_cells([candidates_for(s, hom) for s in samples])
+    assert any(abs(cx - 10.2) < 1.0 for cx, _ in cells)
     tracks = run_track(tmp_path, hom)
     assert len(tracks.segments) == 1
-    assert tracks.segments[0].seen_fraction > 0.95
+    assert tracks.segments[0].seen_fraction > 0.9
     assert (tmp_path / "tracks.json").is_file()
 
 
 def test_candidates_for_projects_feet_to_court() -> None:
-    from padel.players.detect_stage import Sample
-
     hom = homography()
     ((x, y),) = hom.to_image([(5.0, 8.0)])
     cands = candidates_for(Sample(t=0, boxes=[(x - 8, y - 40, x + 8, y, 0.9)]), hom)
