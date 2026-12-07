@@ -20,6 +20,7 @@ from padel.vision.detector import (
     OnnxDetector,
     PlayerDetector,
     detect_tiled,
+    open_detector,
 )
 
 ProgressFn = Callable[[int, int], None]
@@ -209,14 +210,7 @@ def draw_detections(frame: Image, detections: list[Detection], mask: Image) -> I
 
 def make_detector(model: BenchModel, threads: int) -> OnnxDetector:
     """Open a model file; the input size is read from the ONNX file itself."""
-    import onnxruntime as ort  # type: ignore[import-untyped]
-
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = threads
-    session = ort.InferenceSession(str(model.path), options, providers=["CPUExecutionProvider"])
-    shape = session.get_inputs()[0].shape
-    size = shape[2] if isinstance(shape[2], int) else 640
-    return OnnxDetector(model.path, model.kind, size, session=session)
+    return open_detector(model.path, model.kind, threads)
 
 
 def run_bench(
