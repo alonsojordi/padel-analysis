@@ -425,6 +425,35 @@ def metrics_cmd(
     typer.echo(f"Mapas de calor en: {out}")
 
 
+@app.command("points")
+def points_cmd(
+    match: Annotated[str, typer.Argument(help="Partido con métricas (padel metrics).")],
+    config: ConfigOption = None,
+) -> None:
+    """Busca el inicio y el final de cada punto a partir del movimiento de los jugadores (T-40)."""
+    from padel.metrics.positions import load_positions
+    from padel.points.segment import find_points, save_points, smooth_activity
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    pos = load_positions(match_dir)
+    if pos is None:
+        typer.echo("Calcula antes las posiciones: padel metrics", err=True)
+        raise typer.Exit(code=1)
+    found = find_points(pos)
+    save_points(match_dir, found)
+    act = smooth_activity(pos)
+    rows = ["t,actividad"] + [f"{t:.1f},{a:.2f}" for t, a in zip(pos.t, act, strict=True)]
+    (match_dir / "activity.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    typer.echo(f"Puntos encontrados: {len(found)}")
+    for k, p in enumerate(found, 1):
+        typer.echo(
+            f"  {k:2d}. {p.start // 60:.0f}:{p.start % 60:04.1f} - "
+            f"{p.end // 60:.0f}:{p.end % 60:04.1f} ({p.end - p.start:4.1f} s, "
+            f"confianza {p.confidence:.0%})"
+        )
+
+
 @app.command("eval")
 def eval_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],
