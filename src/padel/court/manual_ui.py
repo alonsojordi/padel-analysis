@@ -5,6 +5,7 @@ Not covered by automated tests (needs a screen); the geometry it feeds is.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import cv2
@@ -33,6 +34,21 @@ def _ascii(text: str) -> str:
 SEMI_ORDER: tuple[KeypointName, ...] = ("NL", "NR", "FL", "FR")
 
 
+SIDE_ORDER: tuple[str, ...] = ("LA", "LB", "RA", "RB")
+SIDE_LABELS: dict[str, str] = {
+    "LA": "borde del cesped a la izquierda, junto al borde de la imagen (donde acaba el cesped)",
+    "LB": "borde del cesped a la izquierda, cerca de la red",
+    "RA": "borde del cesped a la derecha, junto al borde de la imagen",
+    "RB": "borde del cesped a la derecha, cerca de la red",
+}
+
+
+def mark_sides(frame: Image) -> dict[str, Point] | None:
+    """Optional clicks on the grass edge along both side walls (S = it is not visible)."""
+    marked = _mark(frame, SIDE_ORDER, SIDE_LABELS, {}, 0)
+    return marked or None
+
+
 def mark_points(
     frame: Image,
     proposal: dict[KeypointName, Point] | None = None,
@@ -41,9 +57,22 @@ def mark_points(
     """Ask the user for each keypoint. Returns the marked points or ``None`` if cancelled."""
     order = order or ORDER
     min_points = 4 if order is ORDER else len(order)
-    proposal = proposal or {}
-    marked: dict[KeypointName, Point] = {}
-    history: list[KeypointName] = []
+    result: dict[KeypointName, Point] | None = _mark(
+        frame, order, KEYPOINT_LABELS, proposal or {}, min_points
+    )
+    return result
+
+
+def _mark(
+    frame: Image,
+    order: tuple[Any, ...],
+    labels: Mapping[Any, str],
+    proposal: Mapping[Any, Point],
+    min_points: int,
+) -> Any:
+    """Shared click loop. Returns a dict of marked points or ``None`` if cancelled."""
+    marked: dict[Any, Point] = {}
+    history: list[Any] = []
     mouse: list[tuple[int, int]] = [(0, 0)]
     clicks: list[tuple[int, int]] = []
 
@@ -75,7 +104,7 @@ def mark_points(
                               interpolation=cv2.INTER_NEAREST)  # fmt: skip
             cv2.drawMarker(zoom, (4 * r, 4 * r), (0, 0, 255), cv2.MARKER_CROSS, 20, 1)
             view[10 : 10 + 8 * r, w - 10 - 8 * r : w - 10] = zoom
-            prompt = _ascii(f"Marca: {KEYPOINT_LABELS[name]} ({name})")
+            prompt = _ascii(f"Marca: {labels[name]} ({name})")
             for text, y in ((prompt, 30), (HELP, h - 15)):
                 cv2.putText(view, text, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4)
                 cv2.putText(view, text, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)

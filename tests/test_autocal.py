@@ -46,3 +46,34 @@ def test_fails_cleanly_without_court() -> None:
     blank = [np.full((720, 1280, 3), 120, np.uint8) for _ in range(3)]
     with pytest.raises(AutoCalibrationError):
         auto_calibrate(blank)
+
+
+def test_side_clicks_pull_the_camera_towards_the_wall_base() -> None:
+    from padel.court.camera import LineObservation, PointObservation, SideObservation, fit_camera
+
+    truth = Camera(
+        CameraParams(focal_px=820, yaw_deg=-1.5, pitch_deg=3.5, roll_deg=2.0, x=4.9, y=-1.5, z=1.0),
+        (1280, 720),
+    )
+    near = LineObservation(((0.0, 3.05, 0.0), (10.0, 3.05, 0.0)), _image_line(truth, 3.05))
+    posts = [
+        PointObservation((0.0, 10.0, 0.0), tuple(truth.project([(0.0, 10.0, 0.0)])[0][0])),
+        PointObservation((10.0, 10.0, 0.0), tuple(truth.project([(10.0, 10.0, 0.0)])[0][0])),
+    ]
+    sides = [
+        SideObservation(0.0, tuple(truth.project([(0.0, 4.0, 0.0)])[0][0])),
+        SideObservation(0.0, tuple(truth.project([(0.0, 7.0, 0.0)])[0][0])),
+        SideObservation(10.0, tuple(truth.project([(10.0, 4.0, 0.0)])[0][0])),
+        SideObservation(10.0, tuple(truth.project([(10.0, 7.0, 0.0)])[0][0])),
+    ]
+    fit = fit_camera((1280, 720), [near], posts, sides=sides)
+    got = fit.camera.project([(0.0, 6.0, 0.0), (10.0, 2.0, 0.0)])[0]
+    want = truth.project([(0.0, 6.0, 0.0), (10.0, 2.0, 0.0)])[0]
+    assert np.max(np.abs(got - want)) < 3.0
+
+
+def _image_line(camera: Camera, y: float) -> tuple[float, float, float]:
+    from padel.court.homography import line_through
+
+    p = camera.project([(0.0, y, 0.0), (10.0, y, 0.0)])[0]
+    return line_through((float(p[0][0]), float(p[0][1])), (float(p[1][0]), float(p[1][1])))

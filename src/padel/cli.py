@@ -19,6 +19,8 @@ from padel.models.registry import REGISTRY, ModelSpec
 from padel.video.probe import ProbeError, ToolMissingError
 from padel.video.proxy import ProxyError, ProxySettings
 
+PARTNER_ALIKE_DISTANCE = 0.3  # colour distance below which partners are told apart badly
+
 app = typer.Typer(
     name="padel",
     help="Análisis local de vídeos de pádel (v0). Los vídeos nunca salen de este ordenador.",
@@ -184,6 +186,10 @@ def calibrate_command(
     ] = None,
     manual: Annotated[bool, typer.Option("--manual", help="Marcar los puntos a mano.")] = False,
     again: Annotated[bool, typer.Option("--repetir", help="Volver a calibrar.")] = False,
+    recompute: Annotated[
+        bool,
+        typer.Option("--recalcular", help="Recalcula con los puntos ya marcados, sin clics."),
+    ] = False,
     config: ConfigOption = None,
 ) -> None:
     """Calibra la pista: automática si es posible y, si no, marcando puntos a mano."""
@@ -199,7 +205,7 @@ def calibrate_command(
         typer.echo("No hay partidos importados. Usa primero: padel ingest")
         return
 
-    from padel.court.manual_ui import mark_points
+    from padel.court.manual_ui import mark_points, mark_sides
 
     failed = False
     for name in names:
@@ -210,6 +216,16 @@ def calibrate_command(
             failed = True
             continue
         try:
+            if recompute:
+                from padel.court.calibration import recalibrate_from_clicks
+
+                outcome = recalibrate_from_clicks(
+                    match_dir, match_dir / info.proxy.file, info.proxy.digest
+                )
+                typer.echo(f"{name}: {outcome.message}.")
+                if outcome.overlay is not None:
+                    typer.echo(f"  Imagen: {outcome.overlay}")
+                continue
             with progress_bar("Calibrando pista") as report:
                 outcome = run_calibration(
                     match_dir,
@@ -218,6 +234,7 @@ def calibrate_command(
                     manual=manual,
                     force=again,
                     mark_points=mark_points,
+                    mark_sides=mark_sides,
                     progress=report,
                 )
         except (CalibrationError, OSError) as exc:
@@ -357,6 +374,12 @@ def process(
         typer.echo(
             "  Distancia de color: " + ", ".join(f"{k} {v}" for k, v in rep.model_distances.items())
         )
+        for pair in ("J1-J2", "J3-J4"):
+            if rep.model_distances.get(pair, 1.0) < PARTNER_ALIKE_DISTANCE:
+                typer.echo(
+                    f"  Aviso: {pair} visten muy parecido; el programa puede confundirlos "
+                    "entre sí. Revisa las identidades de esa pareja."
+                )
     if debug_video:
         with progress_bar("Creando vídeo de depuración") as report:
             path = write_debug_video(
@@ -465,6 +488,29 @@ def points_cmd(
             f"  {k:2d}. {p.start // 60:.0f}:{p.start % 60:04.1f} - "
             f"{p.end // 60:.0f}:{p.end % 60:04.1f} ({p.end - p.start:4.1f} s, "
             f"confianza {p.confidence:.0%})"
+        )
+
+
+@app.command("identidad-sim", hidden=True)
+def identity_sim_cmd(
+    match: Annotated[str, typer.Argument(help="Partido procesado (con detecciones).")],
+    config: ConfigOption = None,
+) -> None:
+    """Prueba de desarrollo: compara métodos de identidad, también con ropa igual simulada."""
+    from padel.court.calibration import load_calibration
+    from padel.players.identity_sim import compare
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    calibration = load_calibration(match_dir)
+    if calibration is None:
+        typer.echo("Calibra y procesa antes el partido.", err=True)
+        raise typer.Exit(code=1)
+    for name, a in compare(match_dir, calibration.homography, typer.echo).items():
+        typer.echo(
+            f"{name}: igual {a.same:.0%} · cubierto {a.covered:.0%} · "
+            f"con el mejor renombrado {a.best_relabel:.0%} · "
+            f"permitiendo cruzar compañeros {a.partner_swap:.0%}"
         )
 
 

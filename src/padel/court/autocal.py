@@ -26,6 +26,7 @@ from padel.court.camera import (
     CameraFit,
     LineObservation,
     PointObservation,
+    SideObservation,
     fit_camera,
 )
 from padel.court.geometry import (
@@ -481,6 +482,7 @@ def semi_calibrate(
     frames: Sequence[Image],
     clicks: dict[KeypointName, Point],
     found: dict[str, DetectedLine] | None = None,
+    side_clicks: dict[str, Point] | None = None,
 ) -> AutoCalibration:
     """Camera fit from the two reliable painted lines plus a few clicked floor points.
 
@@ -503,6 +505,56 @@ def semi_calibrate(
         for n, pixel in clicks.items()
     ]
     fit = fit_camera((w, h), observations, points)
+    sidelines: list[DetectedLine] = []
+    notes: list[str] = []
+    if side_clicks:
+        sides = [
+            SideObservation(0.0 if name.startswith("L") else WIDTH, pixel)
+            for name, pixel in side_clicks.items()
+        ]
+        fit = fit_camera((w, h), observations, points, sides=sides)
+        notes.append(f"{len(sides)} puntos de borde marcados por el usuario")
+    if not side_clicks and "NL" in clicks and "NR" in clicks:
+        net_line = line_through_points(clicks["NL"], clicks["NR"])
+        left_side, right_side = detect_sidelines(background, near, centre, net_line)
+        extra = [
+            (x_wall, side)
+            for x_wall, side in ((0.0, left_side), (WIDTH, right_side))
+            if side is not None
+        ]
+        if extra:
+            side_obs = [
+                LineObservation(((x_wall, 1.0, 0.0), (x_wall, NET_Y, 0.0)), side.line, 0.7, 7)
+                for x_wall, side in extra
+            ]
+            with_sides = fit_camera((w, h), observations + side_obs, points)
+            # Keep the side lines only if the clicked points still fit (the edge may be wrong).
+            before = _click_error(fit.camera, clicks)
+            after = _click_error(with_sides.camera, clicks)
+            if after <= max(6.0, 1.5 * before):
+                fit = with_sides
+                sidelines = [side for _, side in extra]
+                notes.append(f"lados usados ({len(extra)}); error de clics {after:.1f}px")
+            else:
+                notes.append(f"lados descartados: clics {before:.1f}px -> {after:.1f}px")
     line_pixels: Image = cv2.bitwise_and(bright_line_mask(background), grass_mask(background))
     coverage = _coverage(fit.camera, cv2.dilate(line_pixels, np.ones((3, 3), np.uint8)))
-    return AutoCalibration(fit, near, centre, centre, [], coverage)
+    if found is not None:
+        for side in sidelines:
+            found["left" if side.p0[0] < w / 2 else "right"] = side
+    return AutoCalibration(fit, near, centre, centre, sidelines, coverage, notes)
+
+
+def line_through_points(p0: tuple[float, float], p1: tuple[float, float]) -> DetectedLine:
+    """A DetectedLine through two pixel points (used for the clicked net base)."""
+    a, b = p0[1] - p1[1], p1[0] - p0[0]
+    n = float(np.hypot(a, b)) or 1.0
+    return DetectedLine(line=(a / n, b / n, -(a * p0[0] + b * p0[1]) / n), p0=p0, p1=p1, support=2)
+
+
+def _click_error(camera: Camera, clicks: dict[KeypointName, Point]) -> float:
+    """Largest distance (px) between each clicked court point and where the camera puts it."""
+    pts = [(KEYPOINTS[n][0], KEYPOINTS[n][1], 0.0) for n in clicks]
+    pix, _ = camera.project(pts)
+    marked = np.asarray(list(clicks.values()), dtype=np.float64)
+    return float(np.max(np.linalg.norm(pix - marked, axis=1)))

@@ -56,6 +56,7 @@ class Calibration(BaseModel):
     camera: CameraParams | None = None
     confidence: float | None = None
     points: dict[KeypointName, Point] | None = None
+    side_points: dict[str, Point] | None = None  # clicks on the side wall bases (LA, LB, RA, RB)
     reprojection_px: dict[KeypointName, float] | None = None
     source_digest: str
     created_at: datetime
@@ -125,6 +126,10 @@ def draw_overlay(frame: Image, calibration: Calibration) -> Image:
             cv2.circle(out, (int(u), int(v)), 5, (0, 0, 255), 2)
             cv2.putText(out, name, (int(u) + 6, int(v) - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                         (0, 0, 255), 1, cv2.LINE_AA)  # fmt: skip
+    for name, (u, v) in (calibration.side_points or {}).items():
+        cv2.circle(out, (int(u), int(v)), 5, (0, 255, 0), 2)
+        cv2.putText(out, name, (int(u) + 6, int(v) - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+                    (0, 255, 0), 1, cv2.LINE_AA)  # fmt: skip
     labels = {
         "auto": f"automatica, confianza {(calibration.confidence or 0):.2f}",
         "semi": "automatica + red y fondo",
@@ -159,8 +164,9 @@ def calibrate_semi(
     clicks: Mapping[KeypointName, Point],
     source_digest: str,
     found: dict[str, DetectedLine] | None = None,
+    side_clicks: Mapping[str, Point] | None = None,
 ) -> Calibration:
-    result = semi_calibrate(frames, dict(clicks), found)
+    result = semi_calibrate(frames, dict(clicks), found, dict(side_clicks or {}) or None)
     h, w = frames[0].shape[:2]
     hom = result.camera.homography()
     return Calibration(
@@ -170,6 +176,7 @@ def calibrate_semi(
         camera=result.camera.params,
         confidence=round(result.plausibility, 3),
         points=dict(clicks),
+        side_points=dict(side_clicks) if side_clicks else None,
         reprojection_px=reprojection_errors(hom, clicks),
         source_digest=source_digest,
         created_at=datetime.now(tz=UTC),
@@ -188,6 +195,36 @@ def calibrate_manual(
         reprojection_px=reprojection_errors(hom, points),
         source_digest=source_digest,
         created_at=datetime.now(tz=UTC),
+    )
+
+
+def recalibrate_from_clicks(match_dir: Path, proxy: Path, source_digest: str) -> CalibrationOutcome:
+    """Redo a semi-automatic calibration with the clicks already stored (no new clicks).
+
+    The previous result is kept as ``calibration_anterior.json`` for comparison.
+    """
+    existing = load_calibration(match_dir)
+    if existing is None or not existing.points:
+        return CalibrationOutcome(
+            calibration=None,
+            created=False,
+            overlay=None,
+            message="no hay puntos guardados; calibra con padel calibrate",
+        )
+    frames = read_frames(proxy)
+    background = median_frame(frames)
+    found: dict[str, DetectedLine] = {}
+    new = calibrate_semi(frames, existing.points, source_digest, found, existing.side_points)
+    cv2.imwrite(str(match_dir / DEBUG_FILE), draw_detections(background, found))
+    backup = match_dir / "calibration_anterior.json"
+    if not backup.exists():
+        backup.write_text(existing.model_dump_json(indent=2), encoding="utf-8")
+    overlay = save_calibration(match_dir, new, background)
+    return CalibrationOutcome(
+        calibration=new,
+        created=True,
+        overlay=overlay,
+        message=f"recalculado con los puntos guardados ({len(found)} líneas detectadas)",
     )
 
 
@@ -241,6 +278,7 @@ def run_calibration(
     manual: bool = False,
     force: bool = False,
     mark_points: MarkPoints | None = None,
+    mark_sides: Callable[[Image], dict[str, Point] | None] | None = None,
     auto_threshold: float = MIN_AUTO_CONFIDENCE,
     progress: Callable[[int, int], None] | None = None,
 ) -> CalibrationOutcome:
@@ -318,8 +356,9 @@ def run_calibration(
             return CalibrationOutcome(
                 calibration=existing, created=False, overlay=None, message="cancelado"
             )
+        sides = mark_sides(background) if mark_sides is not None else None
         try:
-            semi = calibrate_semi(frames, posts, source_digest, found)
+            semi = calibrate_semi(frames, posts, source_digest, found, sides)
         except (AutoCalibrationError, CalibrationError, ValueError) as exc:
             semi, reason = None, str(exc).rstrip(".")
         if semi is not None and (semi.confidence or 0) > 0:
@@ -330,7 +369,7 @@ def run_calibration(
                 calibration=semi,
                 created=True,
                 overlay=overlay,
-                message="calibrado con las líneas automáticas y 4 puntos tuyos",
+                message="calibrado con las líneas automáticas y puntos tuyos",
             )
     points = mark_points(background, proposal, None)
     if points is None:

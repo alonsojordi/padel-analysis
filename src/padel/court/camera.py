@@ -115,6 +115,15 @@ class PointObservation:
 
 
 @dataclass(frozen=True)
+class SideObservation:
+    """A pixel the user marked on a side wall base: it must lie on the line ``x = x_wall``."""
+
+    x_wall: float
+    pixel: Point
+    weight: float = 1.0
+
+
+@dataclass(frozen=True)
 class Prior:
     """Soft Gaussian prior on one parameter (index into the 7-vector)."""
 
@@ -138,9 +147,18 @@ def _residuals(
     lines: Sequence[LineObservation],
     points: Sequence[PointObservation],
     priors: Sequence[Prior],
+    sides: Sequence[SideObservation] = (),
 ) -> FloatArray:
     cam = Camera(CameraParams.from_vector(v), image_size)
     res: list[float] = []
+    for side in sides:
+        pix, depth = cam.project([(side.x_wall, 1.0, 0.0), (side.x_wall, 10.0, 0.0)])
+        if np.all(depth > 0.1):
+            d = pix[1] - pix[0]
+            n = np.array([-d[1], d[0]]) / max(float(np.hypot(*d)), 1e-9)
+            res.append(side.weight * float((np.asarray(side.pixel) - pix[0]) @ n))
+        else:
+            res.append(1e3)
     for obs in lines:
         a, b = np.asarray(obs.segment[0]), np.asarray(obs.segment[1])
         ts = np.linspace(0.0, 1.0, obs.samples)
@@ -213,12 +231,13 @@ def fit_camera(
     lines: Sequence[LineObservation],
     points: Sequence[PointObservation] = (),
     priors: Sequence[Prior] = DEFAULT_PRIORS,
+    sides: Sequence[SideObservation] = (),
 ) -> CameraFit:
     """Multi-start fit of the 7 camera parameters to line/point observations."""
     w, _ = image_size
 
     def fun(v: FloatArray) -> FloatArray:
-        return _residuals(v, image_size, lines, points, priors)
+        return _residuals(v, image_size, lines, points, priors, sides)
 
     steps = np.array([0.5, 1e-3, 1e-3, 1e-3, 1e-4, 1e-4, 1e-4])
     best: tuple[float, FloatArray] | None = None

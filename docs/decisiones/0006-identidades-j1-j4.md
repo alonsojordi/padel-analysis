@@ -54,3 +54,16 @@ la detección.
   solo los colores (unos minutos).
 - Los tres partidos de prueba tienen los mismos 4 jugadores: hay que validar con otros jugadores
   y con parejas que vistan igual.
+
+## Actualización (7 dic 2026): compañeros con ropa igual
+Los 3 vídeos de prueba tienen jugadores que visten distinto, pero en partidos reales los dos compañeros suelen vestir igual. Para medir el daño se simuló: se sustituyen los modelos de color de cada pareja por su media y se compara con el resultado con los colores reales (`padel identidad-sim`, herramienta oculta de desarrollo).
+
+| Partido | Acuerdo con ropa igual simulada (sin cambiar de nombre) | Permitiendo permutar los nombres |
+|---|---|---|
+| 11,9 min | 0 % (cubierto 81 %) | 96 % |
+| 16,9 min | 28 % | 64 % |
+| 25,7 min | 20 % | 74 % |
+
+Lectura: el método actual (color + tramos + refinado con restricciones) aguanta bien en un partido y falla en estancias largas de los otros dos; los compañeros se intercambian en parte del partido. Se probaron dos alternativas sin color y **se descartaron por ser peores**: (1) seguir a cada persona solo por continuidad y estructura de equipos (acuerdo ≈ 30 %, etiqueta solo la mitad de las muestras, porque el detector fragmenta a las personas en más de 1 400 tramos, la mayoría de 1-2 muestras); (2) volver a decidir quién es quién dentro de cada pareja por posición y orden de lado (85 % con ropa distinta, donde el color acierta casi el 100 %).
+
+Decisión: mantener el método actual y **avisar** cuando los dos compañeros visten parecido (distancia de color entre ellos < 0,3): `padel process` imprime un aviso y esa pareja debe revisarse. Siguiente paso (v1): confirmación del usuario al inicio de cada pareja y, en los dudosos, un clic por tramo; y un detector que no fragmente tanto a las personas (el origen de gran parte de los fallos).
