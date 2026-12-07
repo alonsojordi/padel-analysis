@@ -13,6 +13,7 @@ from pathlib import Path
 from padel.metrics.physical import MatchMetrics, PairMetrics, PlayerMetrics, compute_metrics
 from padel.metrics.positions import load_positions
 from padel.points.segment import Point, load_points
+from padel.report.insights import PlayerNotes, key_points, pair_notes, player_notes
 from padel.video.clips import CLIPS_DIR, clip_name
 
 REPORT_FILE = "report.html"
@@ -47,6 +48,10 @@ th,td{padding:8px 12px;text-align:left}tr:nth-child(even){background:#f6f7f5}
 .tabs{margin:0 0 12px}.tabs button{font:inherit;padding:6px 14px;border:1px solid #bbb;
 background:#fff;border-radius:20px;cursor:pointer}.tabs button.on{background:#222;color:#fff}
 .hide{display:none}
+.good li::marker{content:"✔ ";color:#2e7d32}
+.bad li::marker{content:"▲ ";color:#a35b00}
+.card ul{padding-left:20px;margin:6px 0;font-size:.95rem}
+details{background:#fff;border-radius:10px;padding:12px 16px}
 """
 
 _JS = """
@@ -83,7 +88,16 @@ def _maps(match_dir: Path, stem: str) -> str:
     return "".join(out) or '<p class="note">Sin mapa de calor (ejecuta padel metrics).</p>'
 
 
-def _player_card(match_dir: Path, p: PlayerMetrics) -> str:
+def _notes(n: PlayerNotes) -> str:
+    out = ""
+    if n.strengths:
+        out += '<ul class="good">' + "".join(f"<li>{escape(t)}</li>" for t in n.strengths) + "</ul>"
+    if n.weaknesses:
+        out += '<ul class="bad">' + "".join(f"<li>{escape(t)}</li>" for t in n.weaknesses) + "</ul>"
+    return out
+
+
+def _player_card(match_dir: Path, p: PlayerMetrics, group: list[PlayerMetrics]) -> str:
     note = '<p class="note">Mitad lejana: menos precisa.</p>' if p.far_half else ""
     return (
         f'<div class="card"><h3>{escape(p.player_id)}</h3>{_maps(match_dir, p.player_id)}'
@@ -94,7 +108,8 @@ def _player_card(match_dir: Path, p: PlayerMetrics) -> str:
         f"<dt>Sprints*</dt><dd>{p.sprints}</dd>"
         f"<dt>En la red</dt><dd>{p.net_pct:.0f} %</dd>"
         f"<dt>Zona intermedia</dt><dd>{p.transition_pct:.0f} %</dd>"
-        f"<dt>Al fondo</dt><dd>{p.back_pct:.0f} %</dd></dl>{note}</div>"
+        f"<dt>Al fondo</dt><dd>{p.back_pct:.0f} %</dd></dl>{note}"
+        f"{_notes(player_notes(p, group))}</div>"
     )
 
 
@@ -105,7 +120,8 @@ def _pair_card(match_dir: Path, q: PairMetrics) -> str:
         f'<div class="card"><h3>Pareja {escape(a)} y {escape(b)}</h3>'
         f"{_maps(match_dir, f'{a}-{b}')}"
         f"<dl><dt>Distancia entre ellos</dt><dd>{q.mean_distance_m:.1f} m</dd>"
-        f"<dt>Juntos en paralelo</dt><dd>{q.parallel_pct:.0f} %</dd></dl>{note}</div>"
+        f"<dt>Juntos en paralelo</dt><dd>{q.parallel_pct:.0f} %</dd></dl>{note}"
+        f"{_notes(pair_notes(q))}</div>"
     )
 
 
@@ -143,8 +159,14 @@ def render_report(
         ("Tiempo de juego", f"{max((p.seconds for p in metrics.players), default=0) / 60:.0f} min")
     )
     tiles_html = "".join(f'<div class="tile"><b>{v}</b>{escape(k)}</div>' for k, v in tiles)
+    keys = key_points(metrics, points)
+    keys_html = (
+        "<h3>Lo más destacado</h3><ul>" + "".join(f"<li>{escape(k)}</li>" for k in keys) + "</ul>"
+        if keys
+        else ""
+    )
     pairs = "".join(_pair_card(match_dir, q) for q in metrics.pairs)
-    players = "".join(_player_card(match_dir, p) for p in metrics.players)
+    players = "".join(_player_card(match_dir, p, metrics.players) for p in metrics.players)
     pairs_section = f'<h2>Por pareja</h2><div class="grid">{pairs}</div>' if pairs else ""
     return f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
@@ -154,6 +176,7 @@ def render_report(
 <p class="sub">Informe generado en tu ordenador. No se ha subido nada.</p>
 <p class="warn">{escape(WARNING)}</p>
 <h2>Resumen</h2><div class="tiles">{tiles_html}</div>
+{keys_html}
 <h2>Mapas de calor</h2>
 <div class="tabs"><button class="on" data-k="giro" onclick="show('giro')">Girado por lado</button>
 <button data-k="real" onclick="show('real')">Visto desde la cámara</button></div>
@@ -162,6 +185,17 @@ en el mismo sitio.</p>
 {pairs_section}
 <h2>Por jugador</h2><div class="grid">{players}</div>
 <p class="note">* Estos dos datos pueden salir inflados todavía.</p>
+<h2>¿Qué significa cada dato?</h2>
+<details><summary>Ver explicaciones</summary><ul>
+<li><b>Distancia:</b> metros que ha recorrido el jugador mientras se jugaba.</li>
+<li><b>Velocidad media y punta:</b> lo rápido que se mueve; la punta es la más alta.</li>
+<li><b>Sprints:</b> arrancadas rápidas de al menos medio segundo.</li>
+<li><b>En la red / zona intermedia / al fondo:</b> reparto del tiempo según la distancia
+a la red.</li>
+<li><b>Juntos en paralelo:</b> tiempo en que los dos de la pareja están a la misma altura.</li>
+<li><b>Mapa de calor:</b> cuanto más rojo, más tiempo ha estado el jugador en ese sitio.</li>
+<li><b>Fiabilidad de un punto:</b> lo seguro que está el programa de que ese punto es real.</li>
+</ul></details>
 <h2>Puntos del partido</h2>{_points_table(pts, match_dir / CLIPS_DIR)}
 </main><script>{_JS}</script></body></html>
 """
