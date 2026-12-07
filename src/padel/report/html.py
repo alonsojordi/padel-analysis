@@ -13,6 +13,7 @@ from pathlib import Path
 from padel.metrics.physical import MatchMetrics, PairMetrics, PlayerMetrics, compute_metrics
 from padel.metrics.positions import load_positions
 from padel.points.segment import Point, load_points
+from padel.video.clips import CLIPS_DIR, clip_name
 
 REPORT_FILE = "report.html"
 HEATMAP_DIR = "heatmaps"
@@ -108,21 +109,24 @@ def _pair_card(match_dir: Path, q: PairMetrics) -> str:
     )
 
 
-def _points_table(points: list[Point]) -> str:
+def _points_table(points: list[Point], clips_dir: Path | None) -> str:
     if not points:
         return "<p>No se han detectado puntos.</p>"
     rows = []
     for k, p in enumerate(points, 1):
         low = p.confidence < 0.5
         flag = ' class="low"' if low else ""
+        name = clip_name(k)
+        has_clip = clips_dir is not None and (clips_dir / name).is_file()
+        link = f'<a href="{CLIPS_DIR}/{name}">Ver</a>' if has_clip else ""
         rows.append(
             f"<tr{flag}><td>{k}</td><td>{_clock(p.start)} - {_clock(p.end)}</td>"
             f"<td>{p.end - p.start:.0f} s</td><td>{p.confidence:.0%}"
-            f"{' (revisar)' if low else ''}</td></tr>"
+            f"{' (revisar)' if low else ''}</td><td>{link}</td></tr>"
         )
     return (
         "<table><tr><th>Punto</th><th>Momento del vídeo</th><th>Duración</th>"
-        "<th>Fiabilidad</th></tr>" + "".join(rows) + "</table>"
+        "<th>Fiabilidad</th><th>Clip</th></tr>" + "".join(rows) + "</table>"
     )
 
 
@@ -158,7 +162,7 @@ en el mismo sitio.</p>
 {pairs_section}
 <h2>Por jugador</h2><div class="grid">{players}</div>
 <p class="note">* Estos dos datos pueden salir inflados todavía.</p>
-<h2>Puntos del partido</h2>{_points_table(pts)}
+<h2>Puntos del partido</h2>{_points_table(pts, match_dir / CLIPS_DIR)}
 </main><script>{_JS}</script></body></html>
 """
 
