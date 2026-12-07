@@ -58,3 +58,13 @@ Causas de los fallos que se fueron corrigiendo: público y objetos fijos detrás
 
 Fallos que quedan (B): un intercambio breve de dos jugadores durante el cambio de lado, que se corrige solo, y un jugador medio tapado por el poste de la puerta. Los tres partidos tienen los mismos 4 jugadores: falta probar con otros jugadores y con parejas que vistan igual. El descanso queda casi siempre fuera de los tramos; el paseo del cambio de lado (10-15 s) aún cuenta como juego.
 
+
+### Iteración 4 — posiciones, métricas y mapas de calor (7 dic 2026)
+`padel metrics PARTIDO` tarda unos segundos por partido. Solo cuenta el tiempo de juego. Salidas en la carpeta del partido: `positions.npz`, `metrics.txt` y `heatmaps/` (por jugador y por pareja, versión «real» y versión «giro por lado»).
+
+Resultados (3 partidos, sin ajustar nada): distancia por jugador entre 700 y 1 800 m según la duración (≈ 80-85 m por minuto), velocidad media 4-5 km/h, red 12-30 %, transición 31-52 %, fondo 32-50 %, distancia media entre compañeros 4,7-5,9 m, en paralelo 40-54 %.
+
+Límites conocidos:
+- **Velocidad punta y sprints (17-27 km/h; 8-57 sprints) probablemente sobreestimados**: el ruido de posición (sobre todo en la mitad lejana) suma velocidad. Sin verificar contra una distancia conocida.
+- Pendiente: comprobar la distancia recorrida con tramos de longitud conocida (objetivo error < 15 % en la pareja cercana).
+- Las identidades J1-J4 son por partido: las parejas salen distintas entre partidos (J1-J3 en dos, J1-J2 en el otro) porque cada partido asigna sus propios colores.
