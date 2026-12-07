@@ -29,11 +29,11 @@ COURT_MARGIN_M = 0.4  # people with their feet farther outside the court are not
 POST_ZONE_M = 1.0  # along the net, either side
 POST_EDGE_M = 0.3  # distance from the sideline
 STATIC_CELL_M = 1.0
-STATIC_MAX_SPREAD_M = 0.2
+STATIC_MAX_SPREAD_M = 99.0  # any spread: a 1 m cell this busy is not a player
 FINE_CELL_M = 0.5  # second, finer pass for objects that flicker in and out of detection
 FINE_FRACTION = 0.08
 FINE_SPREAD_M = 0.08
-STATIC_FRACTION = 0.3  # a 1 m cell occupied in this share of all samples is a spectator
+STATIC_FRACTION = 0.2  # a 1 m cell occupied in this share of all samples is a spectator
 
 
 class Segment(BaseModel):
