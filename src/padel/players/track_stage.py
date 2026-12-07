@@ -13,11 +13,12 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from padel.court.homography import Homography
-from padel.players import identity
+from padel.players import identity, tracklets
 from padel.players.appearance import Look, distance
 from padel.players.detect_stage import Sample, load_samples
 from padel.players.identity import PLAYER_IDS, Candidate, Frame, TrackResult, track_players
 from padel.players.lookmodel import build_look_models
+from padel.players.tracklets import track_with_models
 
 TRACKS_FILE = "tracks.json"
 SEGMENTS_FILE = "segments.json"
@@ -195,6 +196,9 @@ def tuning(overrides: dict[str, float] | None) -> Iterator[None]:
     targets = {
         "APPEARANCE_WEIGHT_M": identity,
         "LOOK_ACCEPT": identity,
+        "ACCEPT": tracklets,
+        "SEPARATION_M": tracklets,
+        "LINK_BASE_M": tracklets,
         "COURT_MARGIN_M": sys.modules[__name__],
         "MIN_SEEN_FOR_PLAY": sys.modules[__name__],
         "MAX_GAP_S": sys.modules[__name__],
@@ -227,9 +231,14 @@ def _run_track(match_dir: Path, homography: Homography) -> Tracks:
     fixed = static_cells(per_sample)
     cleaned = [[c for c in cands if _cell(c) not in fixed] for cands in per_sample]
     models = build_look_models(cleaned)
-    result = track_players(
-        [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)], models
-    )
+    timeline = [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)]
+    if models:
+        accepted = [
+            (t, [c for c in cands if _looks_like_a_player(c, models)]) for t, cands in timeline
+        ]
+        result = track_with_models(accepted, models)
+    else:
+        result = track_players(timeline)
     segments = play_segments(result.frames)
     tracks = Tracks(result=result, segments=segments, report=_report(models, result, segments))
     tmp = match_dir / (TRACKS_FILE + ".part")

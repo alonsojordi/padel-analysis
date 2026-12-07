@@ -176,3 +176,34 @@ def test_legacy_digest_matches_the_first_version() -> None:
         '"source_fps":10,"proxy_digest":"x","appearance":"colour-v1"}'
     )
     assert cfg.legacy_digest() == hashlib.sha256(first.encode()).hexdigest()[:16]
+
+
+def test_run_track_uses_colour_models_when_available(tmp_path: Path) -> None:
+    """With distinct clothing colours the tracklet path is used and labels follow the colours."""
+    from padel.players.appearance import PART_SIZE
+
+    def look(n: int) -> tuple[float, ...]:
+        torso = [0.0] * PART_SIZE
+        legs = [0.0] * PART_SIZE
+        torso[n] = 1.0
+        legs[2 * n + 3] = 1.0
+        return (*torso, *legs)
+
+    hom = homography()
+    rng = np.random.default_rng(4)
+    base = np.array([(2.5, 4.0), (7.5, 4.0), (2.5, 16.0), (7.5, 16.0)])
+    pos = base.copy()
+    samples = []
+    for k in range(400):
+        pos = np.clip(pos + rng.normal(0, 0.4, pos.shape) + 0.1 * (base - pos), 0.5, [9.5, 19.5])
+        feet = hom.to_image(pos.tolist())
+        boxes = [(x - 8, y - 40, x + 8, y, 0.9) for x, y in feet]
+        samples.append(Sample(t=k * 0.5, boxes=boxes, looks=[look(n) for n in range(4)]))
+    out = tmp_path / DETECTIONS_DIR
+    out.mkdir()
+    chunk = Chunk(settings_digest="x", index=0, samples=samples)
+    (out / "chunk_0000.json").write_text(chunk.model_dump_json(), encoding="utf-8")
+    tracks = run_track(tmp_path, hom)
+    assert tracks.report is not None and tracks.report.models_found
+    assert tracks.report.colour_coherence > 0.95
+    assert min(tracks.report.seen_fraction.values()) > 0.8
