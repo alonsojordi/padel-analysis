@@ -83,3 +83,8 @@ Solo con el movimiento, de los 4 jugadores no se distinguen bien el punto y la p
 **Aún sin medir el acierto**: no hay verdad de referencia. Mirando fotogramas cada 2 s sin ver la bola no se pueden marcar inicios y finales a ±2 s con fiabilidad. `padel eval PARTIDO --puntos` compara con un `points_truth.csv` (`start_s,end_s`) en la carpeta del partido.
 
 Límites conocidos: algunos puntos salen muy largos (de 46 a 59 s) porque varios puntos seguidos con menos de 4 s de silencio se juntan; hay golpes de otras pistas y ruido que pueden crear puntos falsos cortos (de baja confianza).
+
+### Correcciones tras revisión (7 dic 2026)
+- **Cajas cortadas**: la imagen revisada era del experimento «recorte» de la iteración 2 (descartado). El detector real usa mosaicos de altura completa; no afecta a pies, tracks ni métricas.
+- **Calibración**: con 4 clics más sobre el borde del césped de los laterales, la cámara apenas cambia (focal 818,8 → 819,2 px; pose igual en el partido 1140), así que la línea de pista ya encajaba con el borde del césped en los 3 partidos. Las posiciones de los jugadores caen dentro de la pista (percentil 0,5-99,5 de x entre 0,4 y 9,2 m). Queda un sesgo posible de ~0,4 m en el centro (mediana de x en 4,5 m).
+- **Identidad con ropa igual simulada**: ver ADR 0006. Con ropa igual el acuerdo baja a 64-96 % (permutando nombres). Alternativas por continuidad descartadas. Ahora hay aviso cuando los compañeros visten parecido.

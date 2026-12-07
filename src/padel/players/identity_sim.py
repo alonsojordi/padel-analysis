@@ -1,4 +1,11 @@
-"""Compare identity methods, including a simulation of partners dressed alike (dev tool)."""
+"""Measure how identities degrade when partners dress alike (dev tool).
+
+The reference is the colour method with the real colours. The test replaces the colours of
+each pair of partners by their average, as if they wore the same clothes. Two alternatives were
+tried and dropped because they were worse (see ADR 0006): following people by continuity alone
+(about 30 % agreement) and re-deciding who is who inside each pair by position and side order
+(85 % with distinct clothes, where the colour method is right).
+"""
 
 from __future__ import annotations
 
@@ -10,7 +17,6 @@ from pathlib import Path
 
 from padel.court.homography import Homography
 from padel.players.appearance import Look, mean_look
-from padel.players.continuity import assign_by_continuity
 from padel.players.identity import PLAYER_IDS, TrackResult
 from padel.players.track_stage import prepare_timeline
 from padel.players.tracklets import (
@@ -20,14 +26,13 @@ from padel.players.tracklets import (
     refine_models,
 )
 
-COLOUR_WEIGHT = 0.5
-
 
 @dataclass(frozen=True)
 class Agreement:
     same: float  # of the samples where the reference sees a player, same person and same label
     covered: float  # of those, fraction where the method also labels someone
     best_relabel: float  # same, after the best renaming of J1-J4 (labels are arbitrary)
+    partner_swap: float  # same, allowing each pair of partners to be swapped as a whole
 
 
 def _seen(result: TrackResult) -> dict[tuple[float, str], tuple[float, float]]:
@@ -42,7 +47,7 @@ def _seen(result: TrackResult) -> dict[tuple[float, str], tuple[float, float]]:
 def agreement(reference: TrackResult, test: TrackResult) -> Agreement:
     ref, got = _seen(reference), _seen(test)
     if not ref:
-        return Agreement(0.0, 0.0, 0.0)
+        return Agreement(0.0, 0.0, 0.0, 0.0)
     by_time: dict[float, dict[str, tuple[float, float]]] = {}
     for (t, pid), xy in got.items():
         by_time.setdefault(t, {})[pid] = xy
@@ -57,8 +62,14 @@ def agreement(reference: TrackResult, test: TrackResult) -> Agreement:
         rename = dict(zip(PLAYER_IDS, perm, strict=True))
         hits = sum(1 for (t, pid), xy in ref.items() if by_time.get(t, {}).get(rename[pid]) == xy)
         best = max(best, hits)
+    swap_best = 0
+    for sw12, sw34 in itertools.product((False, True), repeat=2):
+        rename = {"J1": "J2" if sw12 else "J1", "J2": "J1" if sw12 else "J2",
+                  "J3": "J4" if sw34 else "J3", "J4": "J3" if sw34 else "J4"}  # fmt: skip
+        hits = sum(1 for (t, pid), xy in ref.items() if by_time.get(t, {}).get(rename[pid]) == xy)
+        swap_best = max(swap_best, hits)
     n = len(ref)
-    return Agreement(same / n, covered / n, best / n)
+    return Agreement(same / n, covered / n, best / n, swap_best / n)
 
 
 def alike(models: dict[str, Look]) -> dict[str, Look]:
@@ -100,17 +111,4 @@ def compare(
         reference, frames_from_owner(timeline, tracklets, owner, simple)
     )
     lap("método actual con ropa igual")
-    owner = assign_by_continuity(tracklets, None, 0.0)
-    lap("continuidad calculada")
-    out["continuity only"] = agreement(
-        reference, frames_from_owner(timeline, tracklets, owner, None)
-    )
-    owner = assign_by_continuity(tracklets, refined, COLOUR_WEIGHT)
-    out["continuity + colour"] = agreement(
-        reference, frames_from_owner(timeline, tracklets, owner, refined)
-    )
-    owner = assign_by_continuity(tracklets, alike(refined), COLOUR_WEIGHT)
-    out["continuity + colour, partners dressed alike"] = agreement(
-        reference, frames_from_owner(timeline, tracklets, owner, refined)
-    )
     return out

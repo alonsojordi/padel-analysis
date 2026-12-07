@@ -19,6 +19,8 @@ from padel.models.registry import REGISTRY, ModelSpec
 from padel.video.probe import ProbeError, ToolMissingError
 from padel.video.proxy import ProxyError, ProxySettings
 
+PARTNER_ALIKE_DISTANCE = 0.3  # colour distance below which partners are told apart badly
+
 app = typer.Typer(
     name="padel",
     help="Análisis local de vídeos de pádel (v0). Los vídeos nunca salen de este ordenador.",
@@ -372,6 +374,12 @@ def process(
         typer.echo(
             "  Distancia de color: " + ", ".join(f"{k} {v}" for k, v in rep.model_distances.items())
         )
+        for pair in ("J1-J2", "J3-J4"):
+            if rep.model_distances.get(pair, 1.0) < PARTNER_ALIKE_DISTANCE:
+                typer.echo(
+                    f"  Aviso: {pair} visten muy parecido; el programa puede confundirlos "
+                    "entre sí. Revisa las identidades de esa pareja."
+                )
     if debug_video:
         with progress_bar("Creando vídeo de depuración") as report:
             path = write_debug_video(
@@ -501,7 +509,8 @@ def identity_sim_cmd(
     for name, a in compare(match_dir, calibration.homography, typer.echo).items():
         typer.echo(
             f"{name}: igual {a.same:.0%} · cubierto {a.covered:.0%} · "
-            f"con el mejor renombrado {a.best_relabel:.0%}"
+            f"con el mejor renombrado {a.best_relabel:.0%} · "
+            f"permitiendo cruzar compañeros {a.partner_swap:.0%}"
         )
 
 
