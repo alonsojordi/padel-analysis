@@ -53,7 +53,8 @@ def activity_curve(pos: Positions) -> FloatArray:
         warnings.simplefilter("ignore", RuntimeWarning)
         med = np.nanmedian(speed, axis=0)
     med[seen < MIN_PLAYERS_SEEN] = np.nan
-    return med
+    result: FloatArray = med
+    return result
 
 
 def _smooth(values: FloatArray, window: int) -> FloatArray:
