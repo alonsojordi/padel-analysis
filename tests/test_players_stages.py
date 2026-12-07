@@ -113,7 +113,7 @@ def test_track_stage_ignores_a_fixed_spectator(tmp_path: Path) -> None:
     samples = []
     for k in range(240):  # 2 minutes at 2 samples/s
         pos = np.clip(pos + rng.normal(0, 0.25, pos.shape) + 0.05 * (base - pos), 0.5, [9.5, 19.5])
-        people = [*pos.tolist(), [10.2, 9.0]]  # the last one sits still behind the fence
+        people = [*pos.tolist(), [10.2, 6.0]]  # the last one sits still behind the fence
         feet = hom.to_image(people)
         boxes = [(x - 8, y - 40, x + 8, y, 0.9) for x, y in feet]
         samples.append(Sample(t=k * 0.5, boxes=boxes))

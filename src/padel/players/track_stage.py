@@ -26,6 +26,8 @@ MIN_SEEN_FOR_PLAY = 3  # identities seen in a sample for it to count as "playing
 MAX_GAP_S = 4.0
 MIN_SEGMENT_S = 20.0
 COURT_MARGIN_M = 0.4  # people with their feet farther outside the court are not players
+POST_ZONE_M = 1.0  # along the net, either side
+POST_EDGE_M = 0.3  # distance from the sideline
 STATIC_CELL_M = 1.0
 STATIC_MAX_SPREAD_M = 0.2
 FINE_CELL_M = 0.5  # second, finer pass for objects that flicker in and out of detection
@@ -56,6 +58,7 @@ class TrackReport(BaseModel):
     seen_fraction: dict[str, float]  # share of samples each identity was seen
     play_fraction: float  # share of the match inside play segments
     doubtful_fraction: float
+    hot_cells: dict[str, list[str]] = {}  # per identity: most visited 1 m cells (x,y: share)
 
 
 class Tracks(BaseModel):
@@ -78,7 +81,13 @@ def candidates_for(sample: Sample, homography: Homography) -> list[Candidate]:
         for (cx, cy), b, look in zip(court, sample.boxes, looks, strict=True)
         if -COURT_MARGIN_M <= cx <= 10 + COURT_MARGIN_M
         and -COURT_MARGIN_M <= cy <= 20 + COURT_MARGIN_M
+        and not _at_net_post(float(cx), float(cy))
     ]
+
+
+def _at_net_post(x: float, y: float) -> bool:
+    """The net posts stand at the sidelines and are sometimes detected as people."""
+    return abs(y - 10.0) <= POST_ZONE_M and (x <= POST_EDGE_M or x >= 10.0 - POST_EDGE_M)
 
 
 def _looks_like_a_player(c: Candidate, models: dict[str, Look]) -> bool:
@@ -188,6 +197,16 @@ def _report(
     if models:
         for a, b in itertools.combinations(PLAYER_IDS, 2):
             distances[f"{a}-{b}"] = round(distance(models[a], models[b]), 3)
+    hot: dict[str, list[str]] = {}
+    for pid in PLAYER_IDS:
+        cells: dict[tuple[int, int], int] = {}
+        for f in frames:
+            for p in f.players:
+                if p.player_id == pid and p.state == "seen" and p.x is not None and p.y is not None:
+                    key = (int(p.x // 1), int(p.y // 1))
+                    cells[key] = cells.get(key, 0) + 1
+        top = sorted(cells.items(), key=lambda kv: -kv[1])[:3]
+        hot[pid] = [f"({k[0]},{k[1]}): {v / max(seen[pid], 1):.0%}" for k, v in top]
     return TrackReport(
         models_found=models is not None,
         model_distances=distances,
@@ -195,6 +214,7 @@ def _report(
         seen_fraction={k: v / total for k, v in seen.items()},
         play_fraction=sum(s.end - s.start for s in segments) / duration if duration else 0.0,
         doubtful_fraction=doubtful / labelled if labelled else 0.0,
+        hot_cells=hot,
     )
 
 

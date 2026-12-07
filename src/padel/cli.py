@@ -351,6 +351,8 @@ def process(
             f"tiempo de juego {rep.play_fraction:.0%}"
         )
         typer.echo("  Vistos: " + ", ".join(f"{k} {v:.0%}" for k, v in rep.seen_fraction.items()))
+        for pid, cells in rep.hot_cells.items():
+            typer.echo(f"  {pid} más tiempo en celdas (x,y metros): " + "; ".join(cells))
         typer.echo(
             "  Distancia de color: " + ", ".join(f"{k} {v}" for k, v in rep.model_distances.items())
         )
