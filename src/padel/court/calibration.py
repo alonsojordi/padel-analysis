@@ -191,6 +191,36 @@ def calibrate_manual(
     )
 
 
+def recalibrate_from_clicks(match_dir: Path, proxy: Path, source_digest: str) -> CalibrationOutcome:
+    """Redo a semi-automatic calibration with the clicks already stored (no new clicks).
+
+    The previous result is kept as ``calibration_anterior.json`` for comparison.
+    """
+    existing = load_calibration(match_dir)
+    if existing is None or not existing.points:
+        return CalibrationOutcome(
+            calibration=None,
+            created=False,
+            overlay=None,
+            message="no hay puntos guardados; calibra con padel calibrate",
+        )
+    frames = read_frames(proxy)
+    background = median_frame(frames)
+    found: dict[str, DetectedLine] = {}
+    new = calibrate_semi(frames, existing.points, source_digest, found)
+    cv2.imwrite(str(match_dir / DEBUG_FILE), draw_detections(background, found))
+    backup = match_dir / "calibration_anterior.json"
+    if not backup.exists():
+        backup.write_text(existing.model_dump_json(indent=2), encoding="utf-8")
+    overlay = save_calibration(match_dir, new, background)
+    return CalibrationOutcome(
+        calibration=new,
+        created=True,
+        overlay=overlay,
+        message=f"recalculado con los puntos guardados ({len(found)} líneas detectadas)",
+    )
+
+
 def load_calibration(match_dir: Path) -> Calibration | None:
     path = match_dir / CALIBRATION_FILE
     if not path.is_file():

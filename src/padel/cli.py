@@ -184,6 +184,10 @@ def calibrate_command(
     ] = None,
     manual: Annotated[bool, typer.Option("--manual", help="Marcar los puntos a mano.")] = False,
     again: Annotated[bool, typer.Option("--repetir", help="Volver a calibrar.")] = False,
+    recompute: Annotated[
+        bool,
+        typer.Option("--recalcular", help="Recalcula con los puntos ya marcados, sin clics."),
+    ] = False,
     config: ConfigOption = None,
 ) -> None:
     """Calibra la pista: automática si es posible y, si no, marcando puntos a mano."""
@@ -210,6 +214,16 @@ def calibrate_command(
             failed = True
             continue
         try:
+            if recompute:
+                from padel.court.calibration import recalibrate_from_clicks
+
+                outcome = recalibrate_from_clicks(
+                    match_dir, match_dir / info.proxy.file, info.proxy.digest
+                )
+                typer.echo(f"{name}: {outcome.message}.")
+                if outcome.overlay is not None:
+                    typer.echo(f"  Imagen: {outcome.overlay}")
+                continue
             with progress_bar("Calibrando pista") as report:
                 outcome = run_calibration(
                     match_dir,
