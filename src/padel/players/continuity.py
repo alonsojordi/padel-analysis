@@ -14,7 +14,6 @@ when available, is only one more (weighted) term.
 
 from __future__ import annotations
 
-import itertools
 import math
 from collections.abc import Sequence
 
@@ -127,24 +126,29 @@ def _assign_batch(
                 c += colour_weight * COLOUR_SCALE_M * distance(models[pid], look)
         return c
 
-    best: tuple[float, dict[int, str]] | None = None
-    options = [*free, None]
-    for combo in itertools.product(options, repeat=len(batch)):
-        used = [c for c in combo if c is not None]
-        if len(set(used)) != len(used):
-            continue
-        total = sum(
-            UNASSIGNED_COST if pid is None else cost(pid, k)
-            for k, pid in zip(batch, combo, strict=True)
-        )
-        if best is None or total < best[0]:
-            best = (total, {k: pid for k, pid in zip(batch, combo, strict=True) if pid})
-    if best is None:
-        return
-    for k, pid in best[1].items():
-        if cost(pid, k) < UNASSIGNED_COST:
-            owner[k] = pid
-            last[pid] = k
+    # Best way to give each free identity a different tracklet (or none): the search goes over
+    # identities (at most four), so it stays small however many tracklets start together.
+    costs = {pid: {k: cost(pid, k) for k in batch} for pid in free}
+
+    def search(index: int, taken: frozenset[int]) -> tuple[float, tuple[tuple[str, int], ...]]:
+        if index == len(free):
+            return 0.0, ()
+        pid = free[index]
+        best = search(index + 1, taken)  # this identity gets nobody now
+        for k in batch:
+            c = costs[pid][k]
+            if k in taken or c >= UNASSIGNED_COST:
+                continue
+            total, rest = search(index + 1, taken | {k})
+            total += c - UNASSIGNED_COST  # an assigned tracklet no longer counts as unassigned
+            if total < best[0]:
+                best = (total, ((pid, k), *rest))
+        return best
+
+    _, chosen = search(0, frozenset())
+    for pid, k in chosen:
+        owner[k] = pid
+        last[pid] = k
 
 
 def _halves(

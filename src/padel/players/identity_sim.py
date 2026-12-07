@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import itertools
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,23 +70,38 @@ def alike(models: dict[str, Look]) -> dict[str, Look]:
     return out
 
 
-def compare(match_dir: Path, homography: Homography) -> dict[str, Agreement]:
+def compare(
+    match_dir: Path,
+    homography: Homography,
+    say: Callable[[str], None] = lambda _: None,
+) -> dict[str, Agreement]:
+    t0 = time.monotonic()
+
+    def lap(what: str) -> None:
+        say(f"  [{time.monotonic() - t0:5.0f} s] {what}")
+
     timeline, models = prepare_timeline(match_dir, homography)
+    lap(f"detecciones cargadas ({len(timeline)} muestras)")
     if not models:
         return {}
     tracklets = build_tracklets(timeline)
+    lap(f"{len(tracklets)} tramos de persona")
     refined = refine_models(tracklets, models)
+    lap("colores refinados")
     reference = frames_from_owner(
         timeline, tracklets, assign_identities(tracklets, refined), refined
     )
     out: dict[str, Agreement] = {}
 
     simple = refine_models(tracklets, alike(models))
+    lap("colores con ropa igual refinados")
     owner = assign_identities(tracklets, simple)
     out["colour, partners dressed alike"] = agreement(
         reference, frames_from_owner(timeline, tracklets, owner, simple)
     )
+    lap("método actual con ropa igual")
     owner = assign_by_continuity(tracklets, None, 0.0)
+    lap("continuidad calculada")
     out["continuity only"] = agreement(
         reference, frames_from_owner(timeline, tracklets, owner, None)
     )

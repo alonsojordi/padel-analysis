@@ -498,7 +498,7 @@ def identity_sim_cmd(
     if calibration is None:
         typer.echo("Calibra y procesa antes el partido.", err=True)
         raise typer.Exit(code=1)
-    for name, a in compare(match_dir, calibration.homography).items():
+    for name, a in compare(match_dir, calibration.homography, typer.echo).items():
         typer.echo(
             f"{name}: igual {a.same:.0%} · cubierto {a.covered:.0%} · "
             f"con el mejor renombrado {a.best_relabel:.0%}"

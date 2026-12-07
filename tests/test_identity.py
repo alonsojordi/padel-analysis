@@ -161,3 +161,26 @@ def test_continuity_keeps_partners_apart_without_colour() -> None:
     owner = assign_by_continuity(build_tracklets(samples), None, 0.0)
     labels = {k: pid for k, pid in owner.items()}
     assert sorted(labels.values()) == ["J1", "J2", "J3", "J4"]
+
+
+def test_continuity_is_fast_with_many_spurious_tracklets() -> None:
+    import time
+
+    from padel.players.continuity import assign_by_continuity
+    from padel.players.identity import Candidate
+    from padel.players.tracklets import build_tracklets
+
+    def cand(x: float, y: float) -> Candidate:
+        return Candidate(x=x, y=y, score=0.9, box=(0.0, 0.0, 10.0, 20.0), look=None)
+
+    samples = []
+    for k in range(200):
+        t = k * 0.2
+        people = [cand(2.5, 4.0), cand(7.5, 4.5), cand(2.5, 15.0), cand(7.5, 15.5)]
+        if k >= 100:  # a crowd of short-lived detections appears at once
+            people += [cand(0.5 + 0.7 * i, 1.0 + (k % 3)) for i in range(12)]
+        samples.append((t, people))
+    start = time.monotonic()
+    owner = assign_by_continuity(build_tracklets(samples), None, 0.0)
+    assert time.monotonic() - start < 5.0
+    assert set(owner.values()) <= {"J1", "J2", "J3", "J4"}
