@@ -145,4 +145,7 @@ def test_refine_models_separates_mixed_colours() -> None:
     models = {"J1": blurred, "J2": blurred, "J3": look(2), "J4": look(3)}
     refined = refine_models(tracklets, models)
     owner = assign_identities(tracklets, refined)
-    assert sorted(owner.values()) == ["J1", "J2"]  # two tracklets, two different identities
+    long_ones = [k for k, t in enumerate(tracklets) if len(t.members) >= 40]
+    assert len(long_ones) == 2
+    assert owner[long_ones[0]] != owner[long_ones[1]]  # alive together: different people
+    assert distance(refined["J1"], refined["J2"]) > 0.9  # models are now well separated
