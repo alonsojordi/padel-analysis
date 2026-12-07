@@ -53,7 +53,7 @@ Causas de los fallos que se fueron corrigiendo: público y objetos fijos detrás
 | Partido | Duración | Detección | Correctas | Cambios de lado | Etiquetas sobre algo que no es jugador |
 |---|---|---|---|---|---|
 | A (11,9 min) | 11,9 min | ~52 min | 97 % (67 de 69) | 1 | 0 |
-| B (16,9 min) | 16,9 min | ~74 min | 94 % (65 de 69) | 1 | 0 |
+| B (16,9 min) | 16,9 min | ~74 min | 93 % (65 de 70) | 1 | 0 |
 | C (25,7 min) | 25,7 min | ~110 min | 100 % (69 de 69) | 4 | 0 |
 
 Fallos que quedan (B): un intercambio breve de dos jugadores durante el cambio de lado, que se corrige solo, y un jugador medio tapado por el poste de la puerta. Los tres partidos tienen los mismos 4 jugadores: falta probar con otros jugadores y con parejas que vistan igual. El descanso queda casi siempre fuera de los tramos; el paseo del cambio de lado (10-15 s) aún cuenta como juego.

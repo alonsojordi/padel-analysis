@@ -5,7 +5,7 @@ Fecha: 7 dic 2026 · Estado: aceptada (a revisar con más partidos)
 ## Contexto
 Primera prueba (partido de 11,9 min): con seguimiento solo por posición, **28 %** de identidades
 correctas; con color de ropa aprendido sobre la marcha, **53 %**, y con el método final, **97 %** en el partido con el que
-se ajustó y **94 %** y **100 %** en los otros dos sin ajustar nada más (docs/06). Fallos observados: público sentado dentro del margen de la máscara tomado por jugador;
+se ajustó y **93 %** y **100 %** en los otros dos sin ajustar nada más (docs/06). Fallos observados: público sentado dentro del margen de la máscara tomado por jugador;
 las etiquetas saltan de persona cuando dos compañeros se cruzan; descansos y cambios de lado
 contados como juego; tras un cambio de lado nada sigue a su persona.
 
