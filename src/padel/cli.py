@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Annotated
 
@@ -432,6 +433,7 @@ def points_cmd(
 ) -> None:
     """Busca el inicio y el final de cada punto a partir del movimiento de los jugadores (T-40)."""
     from padel.metrics.positions import load_positions
+    from padel.points.audio import AUDIO_FILE, extract_audio, load_hits
     from padel.points.segment import find_points, save_points, smooth_activity
 
     settings = _settings_or_exit(config)
@@ -440,7 +442,19 @@ def points_cmd(
     if pos is None:
         typer.echo("Calcula antes las posiciones: padel metrics", err=True)
         raise typer.Exit(code=1)
-    found = find_points(pos)
+    hits = None
+    info = load_match(match_dir)
+    wav = match_dir / AUDIO_FILE
+    if info is not None and not wav.is_file():
+        source = settings.paths.videos_dir / info.source_file
+        if source.is_file():
+            with contextlib.suppress(OSError):
+                extract_audio(source, wav)
+    if wav.is_file():
+        hits = load_hits(wav)
+    else:
+        typer.echo("Sin audio: uso solo el movimiento de los jugadores (menos fiable).")
+    found = find_points(pos, hits)
     save_points(match_dir, found)
     act = smooth_activity(pos)
     rows = ["t,actividad"] + [f"{t:.1f},{a:.2f}" for t, a in zip(pos.t, act, strict=True)]

@@ -32,3 +32,26 @@ def test_finds_each_rally() -> None:
 
 def test_ignores_standing_still() -> None:
     assert find_points(_match([])) == []
+
+
+def test_points_from_hits_use_silences() -> None:
+    from padel.points.audio import hit_times
+
+    pos = _match([(10.0, 22.0), (40.0, 48.0)])
+    hits = np.concatenate([np.arange(10.0, 22.0, 1.2), np.arange(40.0, 48.0, 1.0)])
+    found = find_points(pos, hits)
+    assert len(found) == 2
+    assert abs(found[0].start - 10.0) < 0.5 and abs(found[1].end - 48.0) < 0.5
+    assert hit_times(np.zeros(16000), 16000).size == 0
+
+
+def test_hit_times_finds_clicks() -> None:
+    from padel.points.audio import hit_times
+
+    rate = 16000
+    x = np.random.default_rng(1).normal(0, 0.001, rate * 10)
+    for t in (2.0, 4.5, 7.0):
+        x[int(t * rate) : int(t * rate) + 40] += 0.5
+    found = hit_times(x, rate)
+    assert len(found) == 3
+    assert np.allclose(found, [2.0, 4.5, 7.0], atol=0.1)

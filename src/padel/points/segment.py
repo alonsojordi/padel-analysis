@@ -31,6 +31,9 @@ MAX_POINT_S = 60.0
 MIN_PLAYERS_SEEN = 3
 TYPICAL_MIN_S = 4.0  # typical point length range, used for confidence
 TYPICAL_MAX_S = 40.0
+MAX_HIT_GAP_S = 4.0  # silence that ends a point
+MIN_HITS = 3
+TAIL_S = 1.0  # the ball is still alive a moment after the last hit
 
 
 @dataclass(frozen=True)
@@ -72,7 +75,53 @@ def smooth_activity(pos: Positions) -> FloatArray:
     return _smooth(activity_curve(pos), max(round(SMOOTH_S / pos.step), 1))
 
 
-def find_points(pos: Positions) -> list[Point]:
+def find_points(pos: Positions, hits: FloatArray | None = None) -> list[Point]:
+    """Points from the hits when the audio is available, else from the movement alone."""
+    if hits is not None and len(hits) >= MIN_HITS:
+        return points_from_hits(pos, hits)
+    return points_from_movement(pos)
+
+
+def points_from_hits(pos: Positions, hits: FloatArray) -> list[Point]:
+    """Group hits that follow each other closely; a long silence ends the point."""
+    act = smooth_activity(pos)
+    groups: list[list[float]] = [[float(hits[0])]]
+    for t in hits[1:]:
+        if t - groups[-1][-1] <= MAX_HIT_GAP_S:
+            groups[-1].append(float(t))
+        else:
+            groups.append([float(t)])
+    points: list[Point] = []
+    for g in groups:
+        if len(g) < MIN_HITS:
+            continue
+        start, end = g[0], g[-1] + TAIL_S
+        length = end - start
+        if length < MIN_POINT_S or length > MAX_POINT_S:
+            continue
+        density = len(g) / length  # hits per second
+        audio = float(np.clip(len(g) / 6.0, 0.0, 1.0) * np.clip(density / 0.5, 0.0, 1.0))
+        a = np.searchsorted(pos.t, start)
+        b = np.searchsorted(pos.t, end)
+        inside = act[a:b]
+        inside = inside[~np.isnan(inside)]
+        around = np.concatenate([act[max(a - 60, 0) : max(a - 10, 0)], act[b + 10 : b + 60]])
+        around = around[~np.isnan(around)]
+        move = 0.5
+        if len(inside) and len(around):
+            move = float(np.clip((inside.mean() - around.mean()) / max(inside.mean(), 1e-3), 0, 1))
+        points.append(
+            Point(
+                start=start,
+                end=end,
+                confidence=round(0.7 * audio + 0.3 * move, 2),
+                activity=float(inside.mean()) if len(inside) else 0.0,
+            )
+        )
+    return points
+
+
+def points_from_movement(pos: Positions) -> list[Point]:
     step = pos.step
     act = smooth_activity(pos)
     start_n = max(round(START_HOLD_S / step), 1)
