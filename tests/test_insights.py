@@ -37,3 +37,10 @@ def test_key_points_max_three() -> None:
     )
     lines = key_points(m, [Point(0.0, 10.0, 0.9, 1.0)])
     assert len(lines) == 3 and "1 punto" in lines[0]
+
+
+def test_precision_warning_is_not_a_weakness_and_neutral_fallback() -> None:
+    group = [_p("J1", 1500, 40, 20), _p("J2", 1000, 20, 50), _p("J3", 900, 20, 50, True)]
+    notes = player_notes(group[2], group)
+    assert not any("precis" in t for t in notes.weaknesses)
+    assert notes.strengths and "Reparto equilibrado" in notes.strengths[0]

@@ -38,8 +38,11 @@ def player_notes(p: PlayerMetrics, group: list[PlayerMetrics]) -> PlayerNotes:
         bad.append("Pasa la mayor parte del tiempo al fondo: cuesta cerrar el punto.")
     if p.net_pct < NET_HIGH_PCT / 2:
         bad.append("Sube poco a la red.")
-    if p.far_half:
-        bad.append("Está en la mitad lejana: sus datos son menos precisos.")
+    if not good and not bad:
+        good.append(
+            f"Reparto equilibrado: {p.net_pct:.0f} % en la red, "
+            f"{p.transition_pct:.0f} % en la zona intermedia y {p.back_pct:.0f} % al fondo."
+        )
     return PlayerNotes(good, bad)
 
 
