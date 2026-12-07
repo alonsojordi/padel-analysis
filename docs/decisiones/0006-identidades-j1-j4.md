@@ -4,7 +4,7 @@ Fecha: 7 dic 2026 · Estado: aceptada (a revisar con más partidos)
 
 ## Contexto
 Primera prueba (partido de 11,9 min): con seguimiento solo por posición, **28 %** de identidades
-correctas. Fallos observados: público sentado dentro del margen de la máscara tomado por jugador;
+correctas; con color de ropa aprendido sobre la marcha, **53 %**. Fallos observados: público sentado dentro del margen de la máscara tomado por jugador;
 las etiquetas saltan de persona cuando dos compañeros se cruzan; descansos y cambios de lado
 contados como juego; tras un cambio de lado nada sigue a su persona.
 
@@ -17,8 +17,11 @@ contados como juego; tras un cambio de lado nada sigue a su persona.
 3. **Filtro de público**: se descartan personas con los pies a más de 0,4 m fuera de la pista y
    las que están quietas (≥ 30 % de las muestras en la misma celda de 1 m con dispersión
    ≤ 0,2 m).
-4. **Color de la ropa** (histograma de color del torso, 21 valores) como señal adicional
+4. **Color de la ropa** (histograma de color de torso y piernas, 42 valores) como señal
    para mantener las identidades al cruzarse y recuperarlas tras pausas y cambios de lado.
+   Los cuatro colores se aprenden solos de todo el partido (agrupando las detecciones limpias;
+   los 4 grupos que más se mueven por la pista son los jugadores, el público queda fuera) y
+   quedan fijos: no se van contaminando con errores.
    No es reconocimiento facial ni corporal y no identifica a nadie fuera del partido; vive
    solo en la carpeta de trabajo del partido. CLAUDE.md prohíbe lo biométrico; el color de
    la ropa no lo es, pero queda registrado aquí por transparencia y se puede quitar.

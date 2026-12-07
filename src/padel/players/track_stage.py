@@ -11,12 +11,13 @@ from pydantic import BaseModel, ConfigDict
 from padel.court.homography import Homography
 from padel.players.detect_stage import Sample, load_samples
 from padel.players.identity import Candidate, Frame, TrackResult, track_players
+from padel.players.lookmodel import build_look_models
 
 TRACKS_FILE = "tracks.json"
 SEGMENTS_FILE = "segments.json"
-MIN_SEEN_FOR_PLAY = 2  # identities seen in a sample for it to count as "playing"
-MAX_GAP_S = 6.0
-MIN_SEGMENT_S = 10.0
+MIN_SEEN_FOR_PLAY = 3  # identities seen in a sample for it to count as "playing"
+MAX_GAP_S = 4.0
+MIN_SEGMENT_S = 20.0
 COURT_MARGIN_M = 0.4  # people with their feet farther outside the court are not players
 STATIC_CELL_M = 1.0
 STATIC_MAX_SPREAD_M = 0.2
@@ -89,9 +90,22 @@ def static_cells(per_sample: list[list[Candidate]]) -> set[tuple[int, int]]:
     return fixed
 
 
+def _playing(frame: Frame) -> bool:
+    """Enough identities seen with their feet inside the court lines (not at the bench)."""
+    inside = sum(
+        p.state == "seen"
+        and p.x is not None
+        and p.y is not None
+        and 0 <= p.x <= 10
+        and 0 <= p.y <= 20
+        for p in frame.players
+    )
+    return inside >= MIN_SEEN_FOR_PLAY
+
+
 def play_segments(frames: list[Frame]) -> list[Segment]:
     """Intervals where at least MIN_SEEN_FOR_PLAY identities are seen, gaps merged."""
-    active = [(f.t, sum(p.state == "seen" for p in f.players) >= MIN_SEEN_FOR_PLAY) for f in frames]
+    active = [(f.t, _playing(f)) for f in frames]
     spans: list[list[float]] = []  # [start, end, first_index, last_index]
     for index, (t, is_active) in enumerate(active):
         if not is_active:
@@ -123,11 +137,10 @@ def run_track(match_dir: Path, homography: Homography) -> Tracks:
     samples = load_samples(match_dir)
     per_sample = [candidates_for(s, homography) for s in samples]
     fixed = static_cells(per_sample)
+    cleaned = [[c for c in cands if _cell(c) not in fixed] for cands in per_sample]
+    models = build_look_models(cleaned)
     result = track_players(
-        [
-            (s.t, [c for c in cands if _cell(c) not in fixed])
-            for s, cands in zip(samples, per_sample, strict=True)
-        ]
+        [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)], models
     )
     tracks = Tracks(result=result, segments=play_segments(result.frames))
     tmp = match_dir / (TRACKS_FILE + ".part")

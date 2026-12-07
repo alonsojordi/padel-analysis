@@ -9,7 +9,7 @@ from padel.players.appearance import DESCRIPTOR_SIZE, blend, describe, distance
 
 def person(colour_bgr: tuple[int, int, int]) -> np.ndarray:
     frame = np.full((200, 200, 3), (60, 140, 60), dtype=np.uint8)  # grass
-    frame[40:160, 80:120] = colour_bgr
+    frame[40:160, 80:120] = colour_bgr  # whole body one colour
     return frame
 
 
@@ -20,7 +20,7 @@ def test_descriptor_is_normalised() -> None:
     look = describe(person((200, 60, 30)), BOX)
     assert look is not None
     assert len(look) == DESCRIPTOR_SIZE
-    assert abs(sum(look) - 1.0) < 1e-9
+    assert abs(sum(look) - 2.0) < 1e-9  # two parts, each sums to 1
 
 
 def test_same_colour_is_close_and_different_colours_are_far() -> None:

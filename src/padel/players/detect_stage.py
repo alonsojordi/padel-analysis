@@ -17,7 +17,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from padel.court.homography import Homography, court_mask
-from padel.players.appearance import describe
+from padel.players.appearance import LOOKS_VERSION, describe
 from padel.vision.bench import court_region
 from padel.vision.detector import Detection, Image, PlayerDetector, detect_tiled
 
@@ -37,10 +37,16 @@ class DetectSettings(BaseModel):
     chunk_seconds: int
     source_fps: int
     proxy_digest: str
-    appearance: str = "colour-v1"
 
     def digest(self) -> str:
         return hashlib.sha256(self.model_dump_json().encode()).hexdigest()[:16]
+
+    def legacy_digest(self) -> str:
+        """Digest of the first version, which also listed the colour descriptor version."""
+        data = self.model_dump()
+        data["appearance"] = "colour-v1"
+        text = json.dumps(data, separators=(",", ":"))
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 class Sample(BaseModel):
@@ -55,6 +61,7 @@ class Chunk(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     settings_digest: str
+    looks_version: str = ""
     index: int
     samples: list[Sample]
 
@@ -71,7 +78,7 @@ def chunk_is_current(match_dir: Path, index: int, settings: DetectSettings) -> b
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return bool(data.get("settings_digest") == settings.digest())
+    return data.get("settings_digest") in (settings.digest(), settings.legacy_digest())
 
 
 def sample_step(source_fps: int, player_fps: float) -> int:
@@ -123,6 +130,7 @@ def run_detect(
             last = min(first + chunk_frames, total_frames)
             wanted = range(first, last, step)
             if chunk_is_current(match_dir, index, settings):
+                refresh_looks(match_dir, index, cap, settings.source_fps)
                 done += len(wanted)
                 if progress:
                     progress(done, n_chunks * per_chunk)
@@ -156,7 +164,12 @@ def run_detect(
                 done += 1
                 if progress:
                     progress(done, n_chunks * per_chunk)
-            chunk = Chunk(settings_digest=settings.digest(), index=index, samples=samples)
+            chunk = Chunk(
+                settings_digest=settings.digest(),
+                looks_version=LOOKS_VERSION,
+                index=index,
+                samples=samples,
+            )
             tmp = chunk_path(match_dir, index).with_suffix(".part")
             tmp.write_text(chunk.model_dump_json(), encoding="utf-8")
             tmp.replace(chunk_path(match_dir, index))
@@ -172,3 +185,37 @@ def load_samples(match_dir: Path) -> list[Sample]:
     for path in sorted((match_dir / DETECTIONS_DIR).glob("chunk_*.json")):
         samples.extend(Chunk.model_validate_json(path.read_text(encoding="utf-8")).samples)
     return samples
+
+
+def refresh_looks(match_dir: Path, index: int, cap: cv2.VideoCapture, source_fps: int) -> bool:
+    """Recompute only the clothing colours of a finished chunk if their version is old.
+
+    Re-reading frames is much cheaper than detecting again, so a better descriptor does not
+    cost a new detection run. Returns True if the chunk was rewritten.
+    """
+    path = chunk_path(match_dir, index)
+    chunk = Chunk.model_validate_json(path.read_text(encoding="utf-8"))
+    if chunk.looks_version == LOOKS_VERSION:
+        return False
+    samples: list[Sample] = []
+    for sample in chunk.samples:
+        looks: list[tuple[float, ...] | None] = []
+        if sample.boxes:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, round(sample.t * source_fps))
+            ok, frame = cap.read()
+            image = np.asarray(frame, dtype=np.uint8) if ok else None
+            looks = [
+                describe(image, (b[0], b[1], b[2], b[3])) if image is not None else None
+                for b in sample.boxes
+            ]
+        samples.append(Sample(t=sample.t, boxes=sample.boxes, looks=looks))
+    new = Chunk(
+        settings_digest=chunk.settings_digest,
+        looks_version=LOOKS_VERSION,
+        index=chunk.index,
+        samples=samples,
+    )
+    tmp = path.with_suffix(".part")
+    tmp.write_text(new.model_dump_json(), encoding="utf-8")
+    tmp.replace(path)
+    return True

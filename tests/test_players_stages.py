@@ -138,7 +138,12 @@ def test_candidates_for_projects_feet_to_court() -> None:
 
 def _frame(t: float, seen: int) -> Frame:
     players = [
-        PlayerState(player_id=f"J{i + 1}", state="seen" if i < seen else "predicted")
+        PlayerState(
+            player_id=f"J{i + 1}",
+            state="seen" if i < seen else "predicted",
+            x=5.0,
+            y=5.0,
+        )
         for i in range(4)
     ]
     return Frame(t=t, players=players)
@@ -160,3 +165,14 @@ def test_score_checks(tmp_path: Path) -> None:
         "check,t,J1,J2,J3,J4\n1,10.0,ok,ok,mal,no_visible\n2,20.0,ok,,ok,ok\n", encoding="utf-8"
     )
     assert score_checks(path) == (5, 6)
+
+
+def test_legacy_digest_matches_the_first_version() -> None:
+    import hashlib
+
+    cfg = settings()
+    first = (
+        '{"detector":"fake","tiled":false,"player_fps":2.0,"chunk_seconds":5,'
+        '"source_fps":10,"proxy_digest":"x","appearance":"colour-v1"}'
+    )
+    assert cfg.legacy_digest() == hashlib.sha256(first.encode()).hexdigest()[:16]

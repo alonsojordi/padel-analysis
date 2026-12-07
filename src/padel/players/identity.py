@@ -32,6 +32,7 @@ APPEARANCE_WEIGHT_M = 4.0  # metres of cost per unit of colour distance
 LOST_FULL_S = 6.0  # after this long unseen, position no longer counts, only colour
 LOST_START_S = 2.0
 LOOK_ALPHA = 0.1
+LOOK_ACCEPT = 0.6  # with colour models, people farther than this from every player are ignored
 APP_VETO = 0.85  # colour distance above this is never accepted unless nothing else is close
 CROSSING_M = 1.5  # two identities closer than this may be swapped
 AMBIGUOUS_M = 1.0  # a second candidate this close to the match makes it doubtful
@@ -102,9 +103,13 @@ def initial_assignment(candidates: Sequence[Candidate]) -> dict[str, Candidate] 
 class _Track:
     """Motion state of one identity."""
 
-    def __init__(self, x: float, y: float, t: float, look: Look | None) -> None:
-        self.x, self.y = x, y
+    def __init__(
+        self, x: float | None, y: float | None, t: float, look: Look | None, learn: bool = True
+    ) -> None:
+        self.seen = x is not None
+        self.x, self.y = (x or 0.0), (y or 0.0)
         self.look = look
+        self.learn_looks = learn
         self.vx = self.vy = 0.0
         self.t_seen = t
         self.t_update = t
@@ -119,12 +124,15 @@ class _Track:
         return min(BASE_GATE_M + MAX_SPEED_MPS * gap, MAX_GATE_M)
 
     def position_weight(self, t: float) -> float:
-        """1 while recently seen, fading to 0 when lost for a long time."""
+        """1 while recently seen, fading to 0 when lost for a long time (or never seen)."""
+        if not self.seen:
+            return 0.0
         gap = t - self.t_seen
         return min(max((LOST_FULL_S - gap) / (LOST_FULL_S - LOST_START_S), 0.0), 1.0)
 
     def update(self, cand: Candidate, t: float, learn: bool) -> None:
-        if learn and cand.look is not None:
+        self.seen = True
+        if learn and self.learn_looks and cand.look is not None:
             self.look = cand.look if self.look is None else blend(self.look, cand.look, LOOK_ALPHA)
         dt = max(t - self.t_seen, 1e-3)
         if dt <= 1.0:
@@ -183,13 +191,32 @@ def _crossing(players: list[PlayerState]) -> set[str]:
     return close
 
 
-def track_players(samples: Sequence[tuple[float, Sequence[Candidate]]]) -> TrackResult:
-    """Run the identity tracker over ``(time, candidates)`` samples in time order."""
-    tracks: dict[str, _Track] = {}
+def track_players(
+    samples: Sequence[tuple[float, Sequence[Candidate]]],
+    models: dict[str, Look] | None = None,
+) -> TrackResult:
+    """Run the identity tracker over ``(time, candidates)`` samples in time order.
+
+    With ``models`` (the four players' clothing colours, fixed for the whole match) people who
+    look like nobody are ignored, and identities are found by colour alone at the start and
+    after any long gap. Without them the first sample with two people per half gives J1-J4.
+    """
+    tracks: dict[str, _Track] = (
+        {pid: _Track(None, None, 0.0, models[pid], learn=False) for pid in PLAYER_IDS}
+        if models
+        else {}
+    )
     frames: list[Frame] = []
     ids = list(PLAYER_IDS)
     for t, raw in samples:
         cands = merge_duplicates(raw)
+        if models:
+            cands = [
+                c
+                for c in cands
+                if c.look is None
+                or min(distance(m, c.look) for m in models.values()) <= LOOK_ACCEPT
+            ]
         if not tracks:
             first = initial_assignment(cands)
             if first is None:
@@ -239,6 +266,9 @@ def track_players(samples: Sequence[tuple[float, Sequence[Candidate]]]) -> Track
             trk = tracks[pid]
             idx = choice[i]
             if idx is None:
+                if not trk.seen:
+                    players.append(PlayerState(player_id=pid, state="unset"))
+                    continue
                 trk.coast(t)
                 players.append(PlayerState(player_id=pid, state="predicted", x=trk.x, y=trk.y))
                 continue

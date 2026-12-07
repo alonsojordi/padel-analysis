@@ -88,7 +88,7 @@ def test_crossing_players_are_marked_doubtful() -> None:
 
 
 LOOKS = {
-    pid: tuple(1.0 if k == n else 0.0 for k in range(21))
+    pid: tuple(1.0 if k % 21 == n else 0.0 for k in range(42))
     for n, pid in enumerate(("J1", "J2", "J3", "J4"))
 }
 
