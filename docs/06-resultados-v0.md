@@ -34,3 +34,19 @@ Calibración de pista (error de reproyección de los 4 clics: 0,4-2,9 px; cámar
 
 ### Iteración 2 — banco de detectores (7 dic 2026)
 200 fotogramas por partido, 3 partidos, portátil sin GPU. Tabla y decisión completas en el ADR 0004. Resumen: RF-DETR Nano con mosaicos (≈ 0,4 s/foto, falta la pareja lejana en ~12 % de fotogramas) como detector por defecto; RF-DETR Nano a imagen completa (≈ 0,23 s) como alternativa rápida. Hallazgos: el recorte ampliado no ayuda (el modelo reduce igual la imagen); los mosaicos sí; en 22-25 % de fotogramas faltan los jugadores cercanos por estar cortados por el borde o tapados por los postes.
+
+### Iteración 3 — jugadores (7 dic 2026)
+Detección con RF-DETR Nano y mosaicos a 5 fps, por bloques reanudables; el partido de 11,9 min tardó ~52 min (4,4 min por minuto de vídeo). El seguimiento y los tramos tardan segundos.
+
+Identidades correctas (20 fotogramas al azar en juego del partido de 11,9 min, revisados uno a uno por Claude):
+
+| Versión | Cambio | Correctas |
+|---|---|---|
+| 1 | Solo posición | 28 % (18 de 65) |
+| 2 | + color de ropa aprendido sobre la marcha | 53 % (31 de 59) |
+| 3 | Colores fijos del partido, tramos cortos | 59-67 % |
+| 4 | + refinado con restricciones, filtro de objetos fijos | 71 % (46 de 65) |
+| 5 | + descarte de celdas muy ocupadas (objeto fijo tras la red) | **97 % (67 de 69)** |
+
+Causas de los fallos que se fueron corrigiendo: público y objetos fijos detrás de la red tomados por jugadores; etiquetas que saltan al cruzarse los compañeros; colores de dos jugadores mezclados en el primer agrupamiento; descanso contado como juego. Quedan 2 fallos, al final del partido, entre los dos jugadores con ropa azul parecida. Detalle y riesgos en el ADR 0006. Los parámetros se ajustaron con este partido: pendiente de validar con los otros dos.
+

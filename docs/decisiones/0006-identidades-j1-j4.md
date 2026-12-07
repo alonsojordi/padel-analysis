@@ -4,34 +4,52 @@ Fecha: 7 dic 2026 · Estado: aceptada (a revisar con más partidos)
 
 ## Contexto
 Primera prueba (partido de 11,9 min): con seguimiento solo por posición, **28 %** de identidades
-correctas; con color de ropa aprendido sobre la marcha, **53 %**. Fallos observados: público sentado dentro del margen de la máscara tomado por jugador;
+correctas; con color de ropa aprendido sobre la marcha, **53 %**, y con el método final, **97 %** (67 de 69
+comprobaciones; un solo partido, el mismo con el que se ajustó: ver validación en docs/06). Fallos observados: público sentado dentro del margen de la máscara tomado por jugador;
 las etiquetas saltan de persona cuando dos compañeros se cruzan; descansos y cambios de lado
 contados como juego; tras un cambio de lado nada sigue a su persona.
 
 ## Decisión
-1. **J1-J4 automáticos**, sin clics: en la primera muestra con dos personas en cada mitad,
-   J1 = cercano izquierda, J2 = cercano derecha, J3 = lejano izquierda, J4 = lejano derecha
-   (vistos desde la cámara). Son etiquetas; los nombres se pondrán después en `players.json`.
-2. **Seguimiento propio de 4 identidades fijas** (velocidad constante + asignación exacta con
-   ≤ 4 x 8 candidatos) en lugar de ByteTrack genérico: hay siempre 4 jugadores. Sin SciPy.
-3. **Filtro de público**: se descartan personas con los pies a más de 0,4 m fuera de la pista y
-   las que están quietas (≥ 30 % de las muestras en la misma celda de 1 m con dispersión
-   ≤ 0,2 m).
-4. **Color de la ropa** (histograma de color de torso y piernas, 42 valores) como señal
-   para mantener las identidades al cruzarse y recuperarlas tras pausas y cambios de lado.
-   Los cuatro colores se aprenden solos de todo el partido (agrupando las detecciones limpias;
-   los 4 grupos que más se mueven por la pista son los jugadores, el público queda fuera) y
-   quedan fijos: no se van contaminando con errores.
-   No es reconocimiento facial ni corporal y no identifica a nadie fuera del partido; vive
-   solo en la carpeta de trabajo del partido. CLAUDE.md prohíbe lo biométrico; el color de
-   la ropa no lo es, pero queda registrado aquí por transparencia y se puede quitar.
-5. **Tramos de juego**: intervalos con ≥ 2 identidades vistas, huecos ≤ 6 s unidos, mínimo 10 s.
-   El calentamiento y los descansos se separan mejor en T-40; hoy el vídeo de depuración sirve
-   para revisarlos.
-6. Los resultados intermedios son `detections/chunk_*.json` y `tracks.json` (no Parquet: se
-   evita una dependencia pesada; la v0 no la necesita).
+1. **J1-J4 automáticos**, sin clics. Son etiquetas; los nombres se pondrán después en
+   `players.json`. Hay siempre 4 jugadores, así que no se usa un seguimiento genérico (ByteTrack):
+   se usa uno propio de 4 identidades fijas.
+2. **Detección** (ADR 0004) a 5 fotos por segundo, por bloques de 60 s reanudables
+   (`detections/chunk_*.json`).
+3. **Quitar lo que no es jugador**: personas con los pies a más de 0,4 m fuera de la pista,
+   la zona de los postes de la red, celdas de 1 m ocupadas en ≥ 20 % de todas las muestras
+   (objetos o público fijos detrás de la red) y celdas de 0,5 m casi inmóviles (≥ 8 % y
+   dispersión ≤ 0,08 m). Los tramos que no salen de 0,6 m durante 10 s o más tampoco son jugadores.
+4. **Color de la ropa** (histograma de torso y piernas, 42 valores). Los cuatro colores se
+   aprenden solos de todo el partido: se agrupan las detecciones limpias y los 4 grupos que
+   más se mueven por la pista son los jugadores. No es reconocimiento facial ni corporal y
+   no identifica a nadie fuera del partido; vive solo en la carpeta de trabajo. CLAUDE.md
+   prohíbe lo biométrico; el color de la ropa no lo es, pero queda registrado aquí por
+   transparencia y se puede quitar.
+5. **Tramos cortos (tracklets)**: las personas se enlazan de muestra en muestra solo por
+   posición y el tramo se corta cuando dos personas se acercan a menos de 1,3 m (ahí se
+   intercambian identidades). Cada tramo recibe un color medio, mucho más fiable que una sola caja.
+6. **Asignación**: los tramos se asignan a J1-J4 del más largo al más corto, nunca la misma
+   identidad a dos tramos simultáneos. Los colores se refinan 4 rondas con esa misma regla
+   (dos tramos vivos a la vez son personas distintas), lo que separa colores que el primer
+   agrupamiento había mezclado.
+7. **Tramos de juego**: intervalos con ≥ 3 identidades dentro de la pista, huecos ≤ 4 s
+   unidos, mínimo 20 s. Los descansos largos quedan fuera; el paseo del cambio de lado (10-15 s)
+   aún cuenta como juego y se afinará en T-40 junto con el calentamiento.
+8. Resultados intermedios en JSON (`detections/`, `tracks.json`, `segments.json`), no Parquet:
+   se evita una dependencia pesada que la v0 no necesita.
 
-## Consecuencias
-- Si dos jugadores visten igual, el color no ayuda y se confía en la posición; esos cruces
-  quedan marcados como dudosos.
-- Una nueva versión del descriptor obliga a repetir la detección (~1 h por partido de 12 min).
+## Cómo se mide
+`padel process` imprime una **coherencia de color** automática (cuántas etiquetas caen sobre la
+persona cuyo color encaja más) y `padel eval --muestra` saca 20 fotogramas al azar en juego;
+se rellena `identity_checks.csv` (ok / mal / no_visible por J) y `padel eval` da el porcentaje.
+`padel process --ajuste NOMBRE=valor` (oculto) permite probar variantes en segundos sin repetir
+la detección.
+
+## Consecuencias y riesgos
+- Si dos jugadores visten parecido (en la prueba, dos camisetas azules), el color no basta y
+  son los que se confunden al cruzarse; esos casos son los fallos que quedan.
+- Si los dos compañeros visten igual (equipación de club), el color no separa a la pareja y
+  habrá que apoyarse en la posición; sin probar todavía.
+- Una nueva versión del descriptor de color no obliga a repetir la detección: se recalculan
+  solo los colores (unos minutos).
+- Los parámetros se ajustaron con un partido; hay que validarlos con más.
