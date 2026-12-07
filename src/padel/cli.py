@@ -364,6 +364,67 @@ def process(
         typer.echo(f"Vídeo de depuración: {path}")
 
 
+@app.command("metrics")
+def metrics_cmd(
+    match: Annotated[str, typer.Argument(help="Partido procesado.")],
+    config: ConfigOption = None,
+) -> None:
+    """Calcula metros recorridos y velocidades, y dibuja los mapas de calor (T-30 a T-32)."""
+    import numpy as np
+
+    from padel.metrics.physical import (
+        compute_metrics,
+        find_pairs,
+        flipped_points,
+        real_points,
+        summary_text,
+    )
+    from padel.metrics.positions import build_positions, save_positions
+    from padel.players.identity import PLAYER_IDS
+    from padel.players.track_stage import load_tracks
+    from padel.report.heatmap import write_map
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    tracks = load_tracks(match_dir) if info else None
+    if info is None or tracks is None:
+        typer.echo("Procesa antes el partido: padel process", err=True)
+        raise typer.Exit(code=1)
+    out = match_dir / "heatmaps"
+    pos = build_positions(tracks)
+    save_positions(match_dir, pos)
+    result = compute_metrics(pos)
+    jobs = len(PLAYER_IDS) * 2 + 2 * 2
+    done = 0
+    with progress_bar("Dibujando mapas de calor") as report:
+        for kind, label, points in (
+            ("real", "visto desde la cámara", real_points),
+            ("giro", "girado por lado", flipped_points),
+        ):
+            for i, pid in enumerate(PLAYER_IDS):
+                x, y = points(pos, i)
+                write_map(out / f"{pid}_{kind}.jpg", x, y, f"{pid} · {label}")
+                done += 1
+                report(done, jobs)
+            for a, b in find_pairs(pos):
+                ia, ib = PLAYER_IDS.index(a), PLAYER_IDS.index(b)
+                xa, ya = points(pos, ia)
+                xb, yb = points(pos, ib)
+                write_map(
+                    out / f"{a}-{b}_{kind}.jpg",
+                    np.concatenate([xa, xb]),
+                    np.concatenate([ya, yb]),
+                    f"{a} y {b} · {label}",
+                )
+                done += 1
+                report(done, jobs)
+    text = summary_text(result)
+    (match_dir / "metrics.txt").write_text(text, encoding="utf-8")
+    typer.echo(text)
+    typer.echo(f"Mapas de calor en: {out}")
+
+
 @app.command("eval")
 def eval_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],

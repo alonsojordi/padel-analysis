@@ -1,0 +1,184 @@
+"""Physical and positioning metrics from the cleaned positions (T-31)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import combinations
+
+import numpy as np
+import numpy.typing as npt
+
+from padel.metrics.positions import NET_Y, Positions, own_half_far
+from padel.players.identity import PLAYER_IDS
+
+FloatArray = npt.NDArray[np.float64]
+BoolArray = npt.NDArray[np.bool_]
+
+SPRINT_MPS = 4.0
+SPRINT_MIN_S = 0.5
+NET_ZONE_M = 3.0  # |y - net| < 3 m
+TRANSITION_M = 6.95  # 3 to 6.95 m from the net
+PARALLEL_DY_M = 1.5
+FAR_PAIR_MIN_Y = NET_Y
+
+Pair = tuple[str, str]
+
+
+@dataclass(frozen=True)
+class PlayerMetrics:
+    player_id: str
+    seconds: float  # time with a known position inside play segments
+    distance_m: float
+    mean_speed_mps: float
+    top_speed_mps: float  # 99th percentile
+    sprints: int
+    net_pct: float
+    transition_pct: float
+    back_pct: float
+    far_half: bool  # mostly on the far half: less precise
+
+
+@dataclass(frozen=True)
+class PairMetrics:
+    players: Pair
+    mean_distance_m: float
+    parallel_pct: float
+    far_half: bool
+
+
+@dataclass(frozen=True)
+class MatchMetrics:
+    players: list[PlayerMetrics]
+    pairs: list[PairMetrics]
+
+
+def find_pairs(pos: Positions) -> list[Pair]:
+    """Split the four players in two teams: the split that is most often on the same half."""
+    side = pos.y > NET_Y  # NaN compares False, so mask it out below
+    known = ~np.isnan(pos.y)
+    best_score = -1.0
+    best_pairs: list[Pair] = []
+    ids = list(PLAYER_IDS)
+    for a, b in combinations(range(4), 2):
+        if a != 0:
+            continue
+        c, d = (i for i in range(4) if i not in (a, b))
+        score = 0.0
+        for i, j in ((a, b), (c, d)):
+            both = known[i] & known[j]
+            score += float(np.sum((side[i] == side[j]) & both))
+        if score > best_score:
+            best_score, best_pairs = score, [(ids[a], ids[b]), (ids[c], ids[d])]
+    return best_pairs
+
+
+def _speeds(pos: Positions, i: int) -> tuple[FloatArray, BoolArray]:
+    """Speed of each step (m/s) and whether both ends are known."""
+    dx, dy = np.diff(pos.x[i]), np.diff(pos.y[i])
+    dt = np.maximum(np.diff(pos.t), 1e-3)
+    ok = ~np.isnan(dx) & ~np.isnan(dy) & (np.diff(pos.t) < 2.5 * pos.step)
+    speed = np.where(ok, np.hypot(np.nan_to_num(dx), np.nan_to_num(dy)) / dt, 0.0)
+    return speed, ok
+
+
+def _count_sprints(speed: FloatArray, ok: BoolArray, step: float) -> int:
+    need = max(round(SPRINT_MIN_S / step), 1)
+    run = count = 0
+    for fast in (speed > SPRINT_MPS) & ok:
+        if fast:
+            run += 1
+            if run == need:
+                count += 1
+        else:
+            run = 0
+    return count
+
+
+def player_metrics(pos: Positions, i: int) -> PlayerMetrics:
+    speed, ok = _speeds(pos, i)
+    step = pos.step
+    seconds = float(np.sum(~np.isnan(pos.x[i]))) * step
+    distance = float(np.sum(speed[ok] * np.diff(pos.t)[ok]))
+    valid_y = pos.y[i][~np.isnan(pos.y[i])]
+    away = np.abs(valid_y - NET_Y)
+    n = max(len(valid_y), 1)
+    mean_speed = float(np.mean(speed[ok])) if ok.any() else 0.0
+    top = float(np.percentile(speed[ok], 99)) if ok.any() else 0.0
+    return PlayerMetrics(
+        player_id=PLAYER_IDS[i],
+        seconds=seconds,
+        distance_m=distance,
+        mean_speed_mps=mean_speed,
+        top_speed_mps=top,
+        sprints=_count_sprints(speed, ok, step),
+        net_pct=100.0 * float(np.sum(away < NET_ZONE_M)) / n,
+        transition_pct=100.0 * float(np.sum((away >= NET_ZONE_M) & (away < TRANSITION_M))) / n,
+        back_pct=100.0 * float(np.sum(away >= TRANSITION_M)) / n,
+        far_half=bool(len(valid_y)) and float(np.mean(valid_y > FAR_PAIR_MIN_Y)) > 0.5,
+    )
+
+
+def pair_metrics(pos: Positions, pair: Pair) -> PairMetrics:
+    i, j = PLAYER_IDS.index(pair[0]), PLAYER_IDS.index(pair[1])
+    both = ~np.isnan(pos.x[i]) & ~np.isnan(pos.x[j])
+    n = max(int(both.sum()), 1)
+    dist = np.hypot(pos.x[i] - pos.x[j], pos.y[i] - pos.y[j])[both]
+    dy = np.abs(pos.y[i] - pos.y[j])[both]
+    ys = np.concatenate([pos.y[i][~np.isnan(pos.y[i])], pos.y[j][~np.isnan(pos.y[j])]])
+    return PairMetrics(
+        players=pair,
+        mean_distance_m=float(dist.mean()) if both.any() else 0.0,
+        parallel_pct=100.0 * float(np.sum(dy < PARALLEL_DY_M)) / n,
+        far_half=bool(len(ys)) and float(np.mean(ys > NET_Y)) > 0.5,
+    )
+
+
+def compute_metrics(pos: Positions) -> MatchMetrics:
+    pairs = find_pairs(pos)
+    return MatchMetrics(
+        players=[player_metrics(pos, i) for i in range(len(PLAYER_IDS))],
+        pairs=[pair_metrics(pos, p) for p in pairs],
+    )
+
+
+def flipped_points(pos: Positions, i: int) -> tuple[FloatArray, FloatArray]:
+    """Positions of player ``i`` with the far-half stretches turned 180 degrees.
+
+    After this every player appears to defend the camera end, so heat maps from before and after
+    a change of ends add up in the same place.
+    """
+    far = own_half_far(pos)[i]
+    x = np.where(far, 10.0 - pos.x[i], pos.x[i])
+    y = np.where(far, 20.0 - pos.y[i], pos.y[i])
+    ok = ~np.isnan(x)
+    return x[ok], y[ok]
+
+
+def real_points(pos: Positions, i: int) -> tuple[FloatArray, FloatArray]:
+    ok = ~np.isnan(pos.x[i])
+    return pos.x[i][ok], pos.y[i][ok]
+
+
+def summary_text(m: MatchMetrics) -> str:
+    """Plain Spanish summary written next to the maps."""
+    lines = ["Resumen físico (solo tiempo de juego)", ""]
+    for p in m.players:
+        note = "  (mitad lejana: menos precisa)" if p.far_half else ""
+        lines.append(
+            f"{p.player_id}: {p.distance_m:.0f} m en {p.seconds / 60:.1f} min · "
+            f"velocidad media {p.mean_speed_mps * 3.6:.1f} km/h · "
+            f"punta {p.top_speed_mps * 3.6:.1f} km/h · "
+            f"{p.sprints} sprints{note}"
+        )
+        lines.append(
+            f"    red {p.net_pct:.0f} % · transición {p.transition_pct:.0f} % · "
+            f"fondo {p.back_pct:.0f} %"
+        )
+    lines.append("")
+    for q in m.pairs:
+        note = "  (mitad lejana: menos precisa)" if q.far_half else ""
+        lines.append(
+            f"Pareja {q.players[0]}-{q.players[1]}: distancia media entre ellos "
+            f"{q.mean_distance_m:.1f} m · en paralelo {q.parallel_pct:.0f} %{note}"
+        )
+    return "\n".join(lines) + "\n"
