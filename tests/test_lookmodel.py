@@ -122,3 +122,27 @@ def test_tracklets_leave_spectators_unlabelled() -> None:
         for p in frame.players:
             assert not (p.state == "seen" and p.x is not None and p.x > 9.0)
     assert result.frames[-1].players[3].state != "seen"  # J4 is absent
+
+
+def test_motionless_tracklet_is_not_a_player() -> None:
+    from padel.players.tracklets import build_tracklets, is_motionless
+
+    still = [(k * 0.2, [cand(9.9, 9.0, 7)]) for k in range(80)]
+    walker = [(k * 0.2, [cand(2.0 + 0.1 * k, 5.0, 0)]) for k in range(80)]
+    assert is_motionless(build_tracklets(still)[0])
+    assert not is_motionless(build_tracklets(walker)[0])
+
+
+def test_refine_models_separates_mixed_colours() -> None:
+    from padel.players.appearance import mean_look
+    from padel.players.tracklets import assign_identities, build_tracklets, refine_models
+
+    samples = []
+    for k in range(100):  # two players on court at once, always apart: they are different people
+        samples.append((k * 0.2, [cand(2.0 + 0.05 * k, 4.0, 0), cand(8.0 - 0.05 * k, 4.0, 1)]))
+    tracklets = build_tracklets(samples)
+    blurred = mean_look([look(0), look(1)])
+    models = {"J1": blurred, "J2": blurred, "J3": look(2), "J4": look(3)}
+    refined = refine_models(tracklets, models)
+    owner = assign_identities(tracklets, refined)
+    assert sorted(owner.values()) == ["J1", "J2"]  # two tracklets, two different identities

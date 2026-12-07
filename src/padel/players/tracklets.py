@@ -33,6 +33,10 @@ MAX_LINK_GAP_S = 1.0
 SEPARATION_M = 1.3  # people closer than this: cut the tracklets (possible swap)
 ACCEPT = 0.55  # a tracklet whose colour is farther than this from every player stays unlabelled
 COAST_S = 2.0
+MOTIONLESS_MIN_S = 10.0
+MOTIONLESS_EXTENT_M = 0.6
+REFINE_ROUNDS = 4
+REFINE_MIN_LEN = 8
 
 
 @dataclass
@@ -128,6 +132,42 @@ def build_tracklets(samples: Sequence[tuple[float, Sequence[Candidate]]]) -> lis
     return done
 
 
+def is_motionless(trk: Tracklet) -> bool:
+    """A long tracklet that never leaves a small area: a spectator or an object, not a player."""
+    if trk.end - trk.start < MOTIONLESS_MIN_S:
+        return False
+    xs = [c.x for _, c in trk.members]
+    ys = [c.y for _, c in trk.members]
+    return max(max(xs) - min(xs), max(ys) - min(ys)) <= MOTIONLESS_EXTENT_M
+
+
+def refine_models(
+    tracklets: list[Tracklet], models: dict[str, Look], rounds: int | None = None
+) -> dict[str, Look]:
+    """Improve the colour models with what we know about tracklets (EM with constraints).
+
+    Two tracklets alive at the same time are different people, so assigning tracklets to
+    players under that rule and re-averaging their colours separates players whose colours
+    were mixed in the first grouping.
+    """
+    current = dict(models)
+    for _ in range(REFINE_ROUNDS if rounds is None else rounds):
+        owner = assign_identities(tracklets, current)
+        updated = dict(current)
+        for pid in PLAYER_IDS:
+            looks = []
+            for k, who in owner.items():
+                trk = tracklets[k]
+                if who == pid and len(trk.members) >= REFINE_MIN_LEN:
+                    look = trk.mean_look()
+                    if look is not None:
+                        looks.extend([look] * len(trk.members))
+            if looks:
+                updated[pid] = mean_look(looks)
+        current = updated
+    return current
+
+
 def assign_identities(tracklets: list[Tracklet], models: dict[str, Look]) -> dict[int, str]:
     """Identity of each tracklet (by index), longest tracklets first."""
     order = sorted(range(len(tracklets)), key=lambda k: -len(tracklets[k].members))
@@ -136,7 +176,7 @@ def assign_identities(tracklets: list[Tracklet], models: dict[str, Look]) -> dic
     for k in order:
         trk = tracklets[k]
         look = trk.mean_look()
-        if look is None:
+        if look is None or is_motionless(trk):
             continue
         ranked = sorted(PLAYER_IDS, key=lambda pid: distance(models[pid], look))
         for pid in ranked:
@@ -157,6 +197,7 @@ def track_with_models(
 ) -> TrackResult:
     """Identities for every sample from tracklets and the players' colour models."""
     tracklets = build_tracklets(samples)
+    models = refine_models(tracklets, models)
     owner = assign_identities(tracklets, models)
     at: dict[float, dict[str, tuple[Candidate, int]]] = {}
     for k, pid in owner.items():

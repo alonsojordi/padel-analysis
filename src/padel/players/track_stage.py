@@ -28,6 +28,9 @@ MIN_SEGMENT_S = 20.0
 COURT_MARGIN_M = 0.4  # people with their feet farther outside the court are not players
 STATIC_CELL_M = 1.0
 STATIC_MAX_SPREAD_M = 0.2
+FINE_CELL_M = 0.5  # second, finer pass for objects that flicker in and out of detection
+FINE_FRACTION = 0.08
+FINE_SPREAD_M = 0.08
 STATIC_FRACTION = 0.3  # a 1 m cell occupied in this share of all samples is a spectator
 
 
@@ -84,11 +87,16 @@ def _looks_like_a_player(c: Candidate, models: dict[str, Look]) -> bool:
     )
 
 
-def _cell(c: Candidate) -> tuple[int, int]:
-    return int(c.x // STATIC_CELL_M), int(c.y // STATIC_CELL_M)
+def _cell(c: Candidate, size: float = STATIC_CELL_M) -> tuple[int, int]:
+    return int(c.x // size), int(c.y // size)
 
 
-def static_cells(per_sample: list[list[Candidate]]) -> set[tuple[int, int]]:
+def static_cells(
+    per_sample: list[list[Candidate]],
+    size: float = STATIC_CELL_M,
+    fraction: float = STATIC_FRACTION,
+    spread: float = STATIC_MAX_SPREAD_M,
+) -> set[tuple[int, int]]:
     """Cells where someone is found in a large share of all samples AND hardly moves.
 
     Spectators sit still (feet jitter of a few centimetres); players, even when waiting, move
@@ -102,17 +110,17 @@ def static_cells(per_sample: list[list[Candidate]]) -> set[tuple[int, int]]:
     for cands in per_sample:
         seen_here: set[tuple[int, int]] = set()
         for c in cands:
-            cell = _cell(c)
+            cell = _cell(c, size)
             if cell not in seen_here:
                 seen_here.add(cell)
                 counts[cell] = counts.get(cell, 0) + 1
             points.setdefault(cell, []).append((c.x, c.y))
     fixed: set[tuple[int, int]] = set()
     for cell, n in counts.items():
-        if n / len(per_sample) < STATIC_FRACTION:
+        if n / len(per_sample) < fraction:
             continue
         xs, ys = zip(*points[cell], strict=True)
-        if max(float(np.std(xs)), float(np.std(ys))) <= STATIC_MAX_SPREAD_M:
+        if max(float(np.std(xs)), float(np.std(ys))) <= spread:
             fixed.add(cell)
     return fixed
 
@@ -198,6 +206,8 @@ def tuning(overrides: dict[str, float] | None) -> Iterator[None]:
         "LOOK_ACCEPT": identity,
         "ACCEPT": tracklets,
         "SEPARATION_M": tracklets,
+        "MOTIONLESS_EXTENT_M": tracklets,
+        "REFINE_ROUNDS": tracklets,
         "LINK_BASE_M": tracklets,
         "COURT_MARGIN_M": sys.modules[__name__],
         "MIN_SEEN_FOR_PLAY": sys.modules[__name__],
@@ -228,8 +238,12 @@ def run_track(
 def _run_track(match_dir: Path, homography: Homography) -> Tracks:
     samples = load_samples(match_dir)
     per_sample = [candidates_for(s, homography) for s in samples]
-    fixed = static_cells(per_sample)
-    cleaned = [[c for c in cands if _cell(c) not in fixed] for cands in per_sample]
+    coarse = static_cells(per_sample)
+    fine = static_cells(per_sample, FINE_CELL_M, FINE_FRACTION, FINE_SPREAD_M)
+    cleaned = [
+        [c for c in cands if _cell(c) not in coarse and _cell(c, FINE_CELL_M) not in fine]
+        for cands in per_sample
+    ]
     models = build_look_models(cleaned)
     timeline = [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)]
     if models:
