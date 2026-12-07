@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import itertools
 import json
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from padel.court.homography import Homography
+from padel.players import identity
+from padel.players.appearance import Look, distance
 from padel.players.detect_stage import Sample, load_samples
-from padel.players.identity import Candidate, Frame, TrackResult, track_players
+from padel.players.identity import PLAYER_IDS, Candidate, Frame, TrackResult, track_players
 from padel.players.lookmodel import build_look_models
 
 TRACKS_FILE = "tracks.json"
@@ -35,11 +41,25 @@ class Segment(BaseModel):
     doubtful_fraction: float
 
 
+class TrackReport(BaseModel):
+    """Automatic quality numbers of a tracking run (no manual check needed)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    models_found: bool
+    model_distances: dict[str, float]  # colour distance between each pair of players
+    colour_coherence: float  # share of labelled detections whose own colour model is the closest
+    seen_fraction: dict[str, float]  # share of samples each identity was seen
+    play_fraction: float  # share of the match inside play segments
+    doubtful_fraction: float
+
+
 class Tracks(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     result: TrackResult
     segments: list[Segment]
+    report: TrackReport | None = None
 
 
 def candidates_for(sample: Sample, homography: Homography) -> list[Candidate]:
@@ -132,8 +152,70 @@ def play_segments(frames: list[Frame]) -> list[Segment]:
     return segments
 
 
-def run_track(match_dir: Path, homography: Homography) -> Tracks:
+def _report(
+    models: dict[str, Look] | None, result: TrackResult, segments: list[Segment]
+) -> TrackReport:
+    frames = result.frames
+    seen = {pid: 0 for pid in PLAYER_IDS}
+    judged = coherent = doubtful = labelled = 0
+    for f in frames:
+        for p in f.players:
+            if p.state == "seen":
+                seen[p.player_id] += 1
+                labelled += 1
+                doubtful += p.doubtful
+                if p.look_own is not None and p.look_best is not None:
+                    judged += 1
+                    coherent += p.look_own <= p.look_best + 1e-9
+    total = max(len(frames), 1)
+    duration = (frames[-1].t - frames[0].t) if len(frames) > 1 else 0.0
+    distances = {}
+    if models:
+        for a, b in itertools.combinations(PLAYER_IDS, 2):
+            distances[f"{a}-{b}"] = round(distance(models[a], models[b]), 3)
+    return TrackReport(
+        models_found=models is not None,
+        model_distances=distances,
+        colour_coherence=coherent / judged if judged else 0.0,
+        seen_fraction={k: v / total for k, v in seen.items()},
+        play_fraction=sum(s.end - s.start for s in segments) / duration if duration else 0.0,
+        doubtful_fraction=doubtful / labelled if labelled else 0.0,
+    )
+
+
+@contextmanager
+def tuning(overrides: dict[str, float] | None) -> Iterator[None]:
+    """Temporarily change tracking constants (developer sweeps only)."""
+    targets = {
+        "APPEARANCE_WEIGHT_M": identity,
+        "LOOK_ACCEPT": identity,
+        "COURT_MARGIN_M": sys.modules[__name__],
+        "MIN_SEEN_FOR_PLAY": sys.modules[__name__],
+        "MAX_GAP_S": sys.modules[__name__],
+        "STATIC_FRACTION": sys.modules[__name__],
+    }
+    saved: dict[str, float] = {}
+    try:
+        for name, value in (overrides or {}).items():
+            if name not in targets:
+                raise ValueError(f"ajuste desconocido: {name}")
+            saved[name] = getattr(targets[name], name)
+            setattr(targets[name], name, value)
+        yield
+    finally:
+        for name, value in saved.items():
+            setattr(targets[name], name, value)
+
+
+def run_track(
+    match_dir: Path, homography: Homography, overrides: dict[str, float] | None = None
+) -> Tracks:
     """Track identities over all detected chunks and write ``tracks.json``."""
+    with tuning(overrides):
+        return _run_track(match_dir, homography)
+
+
+def _run_track(match_dir: Path, homography: Homography) -> Tracks:
     samples = load_samples(match_dir)
     per_sample = [candidates_for(s, homography) for s in samples]
     fixed = static_cells(per_sample)
@@ -142,7 +224,8 @@ def run_track(match_dir: Path, homography: Homography) -> Tracks:
     result = track_players(
         [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)], models
     )
-    tracks = Tracks(result=result, segments=play_segments(result.frames))
+    segments = play_segments(result.frames)
+    tracks = Tracks(result=result, segments=segments, report=_report(models, result, segments))
     tmp = match_dir / (TRACKS_FILE + ".part")
     tmp.write_text(tracks.model_dump_json(), encoding="utf-8")
     tmp.replace(match_dir / TRACKS_FILE)

@@ -298,6 +298,10 @@ def process(
         bool,
         typer.Option("--video-depuracion", help="Crea un vídeo con cajas e identidades."),
     ] = False,
+    tune: Annotated[
+        list[str] | None,
+        typer.Option("--ajuste", hidden=True, help="NOMBRE=valor (solo para pruebas)."),
+    ] = None,
     config: ConfigOption = None,
 ) -> None:
     """Detecta a los jugadores y les da una identidad (J1 a J4): detecta y sigue (T-21)."""
@@ -331,14 +335,25 @@ def process(
     detector = open_detector(model_file, "rfdetr", proc.threads)
     with progress_bar("Buscando jugadores") as report:
         run_detect(match_dir, proxy, calibration.homography, detector, detect_settings, report)
-    tracks = run_track(match_dir, calibration.homography)
+    overrides = {k: float(v) for k, v in (t.split("=", 1) for t in tune or [])}
+    tracks = run_track(match_dir, calibration.homography, overrides)
     typer.echo(f"Tramos de juego encontrados: {len(tracks.segments)}")
     for seg in tracks.segments:
         typer.echo(
             f"  {seg.start / 60:5.1f} - {seg.end / 60:5.1f} min "
             f"(vistos {seg.seen_fraction:.0%}, dudosos {seg.doubtful_fraction:.0%})"
         )
-    typer.echo(f"Cambios de identidad (pausas largas): {len(tracks.result.identity_breaks)}")
+    rep = tracks.report
+    if rep is not None:
+        typer.echo(
+            f"Colores de los 4 jugadores encontrados: {'sí' if rep.models_found else 'no'}; "
+            f"coherencia de color {rep.colour_coherence:.0%}; dudosos {rep.doubtful_fraction:.0%}; "
+            f"tiempo de juego {rep.play_fraction:.0%}"
+        )
+        typer.echo("  Vistos: " + ", ".join(f"{k} {v:.0%}" for k, v in rep.seen_fraction.items()))
+        typer.echo(
+            "  Distancia de color: " + ", ".join(f"{k} {v}" for k, v in rep.model_distances.items())
+        )
     if debug_video:
         with progress_bar("Creando vídeo de depuración") as report:
             path = write_debug_video(

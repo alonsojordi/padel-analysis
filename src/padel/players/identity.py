@@ -64,6 +64,8 @@ class PlayerState(BaseModel):
     y: float | None = None
     box: tuple[float, float, float, float] | None = None
     doubtful: bool = False
+    look_own: float | None = None  # colour distance to this identity's model
+    look_best: float | None = None  # smallest colour distance to any of the four models
 
 
 class Frame(BaseModel):
@@ -279,9 +281,20 @@ def track_players(
             )
             doubtful = costs[i][idx] > 0.5 * gate_costs[i] or neighbours
             trk.update(cand, t, learn=not doubtful and weights[i] >= 1.0)
+            own = best = None
+            if models and cand.look is not None:
+                own = distance(models[pid], cand.look)
+                best = min(distance(m, cand.look) for m in models.values())
             players.append(
                 PlayerState(
-                    player_id=pid, state="seen", x=cand.x, y=cand.y, box=cand.box, doubtful=doubtful
+                    player_id=pid,
+                    state="seen",
+                    x=cand.x,
+                    y=cand.y,
+                    box=cand.box,
+                    doubtful=doubtful,
+                    look_own=own,
+                    look_best=best,
                 )
             )
         close = _crossing(players)
