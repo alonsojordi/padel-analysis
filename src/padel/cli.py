@@ -468,6 +468,30 @@ def points_cmd(
         )
 
 
+@app.command("report")
+def report_cmd(
+    match: Annotated[str, typer.Argument(help="Partido con métricas (padel metrics).")],
+    config: ConfigOption = None,
+    open_browser: Annotated[
+        bool, typer.Option("--abrir/--no-abrir", help="Abrir al terminar.")
+    ] = True,
+) -> None:
+    """Crea report.html: una página con los resultados del partido (versión preliminar)."""
+    import webbrowser
+
+    from padel.report.html import write_report
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    path = write_report(match_dir, match) if match_dir.is_dir() else None
+    if path is None:
+        typer.echo("Calcula antes las métricas: padel metrics", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(f"Informe: {path}")
+    if open_browser:
+        webbrowser.open(path.as_uri())
+
+
 @app.command("eval")
 def eval_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],

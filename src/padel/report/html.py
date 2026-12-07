@@ -1,0 +1,174 @@
+"""Single-file preliminary HTML report of a match (T-50, early version).
+
+Reads only existing outputs of the match folder (positions, points, heat maps). The page is
+self-contained: images are embedded, there is no network access and no external script.
+"""
+
+from __future__ import annotations
+
+import base64
+from html import escape
+from pathlib import Path
+
+from padel.metrics.physical import MatchMetrics, PairMetrics, PlayerMetrics, compute_metrics
+from padel.metrics.positions import load_positions
+from padel.points.segment import Point, load_points
+
+REPORT_FILE = "report.html"
+HEATMAP_DIR = "heatmaps"
+KMH = 3.6
+
+WARNING = (
+    "Versión preliminar. Algunos números todavía se van a afinar: la velocidad punta y los "
+    "sprints pueden salir inflados, la pareja del fondo es menos precisa y la calibración de "
+    "la pista se está corrigiendo."
+)
+
+_CSS = """
+body{font-family:system-ui,Segoe UI,sans-serif;margin:0;background:#f6f7f5;color:#222;
+font-size:18px;line-height:1.5}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:1.7rem;margin:0 0 4px}h2{font-size:1.3rem;margin:40px 0 12px}
+.sub{color:#666;margin:0 0 20px}
+.warn{background:#fff4d6;border-left:5px solid #e0a800;padding:12px 16px;border-radius:6px}
+.tiles{display:flex;gap:12px;flex-wrap:wrap}
+.tile{background:#fff;border-radius:10px;padding:14px 20px;min-width:140px}
+.tile b{display:block;font-size:1.6rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.card{background:#fff;border-radius:10px;padding:16px}
+.card h3{margin:0 0 8px}.card img{width:100%;border-radius:6px}
+.card dl{display:grid;grid-template-columns:1fr auto;gap:2px 12px;margin:8px 0;font-size:.95rem}
+.card dt{color:#666}.card dd{margin:0;text-align:right}
+.note{color:#a35b00;font-size:.85rem}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden}
+th,td{padding:8px 12px;text-align:left}tr:nth-child(even){background:#f6f7f5}
+.low{color:#a35b00}
+.tabs{margin:0 0 12px}.tabs button{font:inherit;padding:6px 14px;border:1px solid #bbb;
+background:#fff;border-radius:20px;cursor:pointer}.tabs button.on{background:#222;color:#fff}
+.hide{display:none}
+"""
+
+_JS = """
+function show(kind){document.querySelectorAll('[data-kind]').forEach(function(e){
+e.classList.toggle('hide',e.dataset.kind!==kind)});
+document.querySelectorAll('.tabs button').forEach(function(b){
+b.classList.toggle('on',b.dataset.k===kind)})}
+"""
+
+
+def _clock(seconds: float) -> str:
+    m, s = divmod(round(seconds), 60)
+    return f"{m}:{s:02d}"
+
+
+def _embed(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    data = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:image/jpeg;base64,{data}"
+
+
+def _maps(match_dir: Path, stem: str) -> str:
+    """Both versions of a heat map; the page script shows one at a time."""
+    out = []
+    for kind in ("giro", "real"):
+        uri = _embed(match_dir / HEATMAP_DIR / f"{stem}_{kind}.jpg")
+        if uri:
+            hidden = "" if kind == "giro" else " hide"
+            out.append(
+                f'<img data-kind="{kind}" class="{hidden.strip()}" src="{uri}" '
+                f'alt="Mapa de calor de {escape(stem)}">'
+            )
+    return "".join(out) or '<p class="note">Sin mapa de calor (ejecuta padel metrics).</p>'
+
+
+def _player_card(match_dir: Path, p: PlayerMetrics) -> str:
+    note = '<p class="note">Mitad lejana: menos precisa.</p>' if p.far_half else ""
+    return (
+        f'<div class="card"><h3>{escape(p.player_id)}</h3>{_maps(match_dir, p.player_id)}'
+        f"<dl><dt>Distancia</dt><dd>{p.distance_m:.0f} m</dd>"
+        f"<dt>Tiempo de juego</dt><dd>{p.seconds / 60:.1f} min</dd>"
+        f"<dt>Velocidad media</dt><dd>{p.mean_speed_mps * KMH:.1f} km/h</dd>"
+        f"<dt>Velocidad punta*</dt><dd>{p.top_speed_mps * KMH:.1f} km/h</dd>"
+        f"<dt>Sprints*</dt><dd>{p.sprints}</dd>"
+        f"<dt>En la red</dt><dd>{p.net_pct:.0f} %</dd>"
+        f"<dt>Zona intermedia</dt><dd>{p.transition_pct:.0f} %</dd>"
+        f"<dt>Al fondo</dt><dd>{p.back_pct:.0f} %</dd></dl>{note}</div>"
+    )
+
+
+def _pair_card(match_dir: Path, q: PairMetrics) -> str:
+    a, b = q.players
+    note = '<p class="note">Mitad lejana: menos precisa.</p>' if q.far_half else ""
+    return (
+        f'<div class="card"><h3>Pareja {escape(a)} y {escape(b)}</h3>'
+        f"{_maps(match_dir, f'{a}-{b}')}"
+        f"<dl><dt>Distancia entre ellos</dt><dd>{q.mean_distance_m:.1f} m</dd>"
+        f"<dt>Juntos en paralelo</dt><dd>{q.parallel_pct:.0f} %</dd></dl>{note}</div>"
+    )
+
+
+def _points_table(points: list[Point]) -> str:
+    if not points:
+        return "<p>No se han detectado puntos.</p>"
+    rows = []
+    for k, p in enumerate(points, 1):
+        low = p.confidence < 0.5
+        flag = ' class="low"' if low else ""
+        rows.append(
+            f"<tr{flag}><td>{k}</td><td>{_clock(p.start)} - {_clock(p.end)}</td>"
+            f"<td>{p.end - p.start:.0f} s</td><td>{p.confidence:.0%}"
+            f"{' (revisar)' if low else ''}</td></tr>"
+        )
+    return (
+        "<table><tr><th>Punto</th><th>Momento del vídeo</th><th>Duración</th>"
+        "<th>Fiabilidad</th></tr>" + "".join(rows) + "</table>"
+    )
+
+
+def render_report(
+    name: str, metrics: MatchMetrics, points: list[Point] | None, match_dir: Path
+) -> str:
+    """Build the full HTML text. Pure apart from reading the heat map images."""
+    pts = points or []
+    mean_len = sum(p.end - p.start for p in pts) / len(pts) if pts else 0.0
+    tiles = [("Puntos detectados", str(len(pts)) if points is not None else "—")]
+    if pts:
+        tiles.append(("Duración media del punto", f"{mean_len:.0f} s"))
+    tiles.append(
+        ("Tiempo de juego", f"{max((p.seconds for p in metrics.players), default=0) / 60:.0f} min")
+    )
+    tiles_html = "".join(f'<div class="tile"><b>{v}</b>{escape(k)}</div>' for k, v in tiles)
+    pairs = "".join(_pair_card(match_dir, q) for q in metrics.pairs)
+    players = "".join(_player_card(match_dir, p) for p in metrics.players)
+    pairs_section = f'<h2>Por pareja</h2><div class="grid">{pairs}</div>' if pairs else ""
+    return f"""<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Partido {escape(name)}</title><style>{_CSS}</style></head><body><main>
+<h1>Partido {escape(name)}</h1>
+<p class="sub">Informe generado en tu ordenador. No se ha subido nada.</p>
+<p class="warn">{escape(WARNING)}</p>
+<h2>Resumen</h2><div class="tiles">{tiles_html}</div>
+<h2>Mapas de calor</h2>
+<div class="tabs"><button class="on" data-k="giro" onclick="show('giro')">Girado por lado</button>
+<button data-k="real" onclick="show('real')">Visto desde la cámara</button></div>
+<p class="sub">«Girado por lado» junta las dos mitades de la pista para comparar a todos
+en el mismo sitio.</p>
+{pairs_section}
+<h2>Por jugador</h2><div class="grid">{players}</div>
+<p class="note">* Estos dos datos pueden salir inflados todavía.</p>
+<h2>Puntos del partido</h2>{_points_table(pts)}
+</main><script>{_JS}</script></body></html>
+"""
+
+
+def write_report(match_dir: Path, name: str) -> Path | None:
+    """Write ``report.html`` in the match folder. ``None`` if positions are missing."""
+    pos = load_positions(match_dir)
+    if pos is None:
+        return None
+    html = render_report(name, compute_metrics(pos), load_points(match_dir), match_dir)
+    path = match_dir / REPORT_FILE
+    path.write_text(html, encoding="utf-8")
+    return path

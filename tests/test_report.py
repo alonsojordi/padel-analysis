@@ -1,0 +1,36 @@
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from padel.metrics.physical import MatchMetrics, PairMetrics, PlayerMetrics
+from padel.points.segment import Point
+from padel.report.html import WARNING, render_report
+
+
+def _player(pid: str) -> PlayerMetrics:
+    return PlayerMetrics(pid, 600.0, 1200.0, 1.5, 5.0, 3, 20.0, 30.0, 50.0, False)
+
+
+def test_report_has_warning_players_points_and_embedded_map(tmp_path: Path) -> None:
+    maps = tmp_path / "heatmaps"
+    maps.mkdir()
+    ok, buf = cv2.imencode(".jpg", np.zeros((8, 8, 3), np.uint8))
+    assert ok
+    (maps / "J1_giro.jpg").write_bytes(buf.tobytes())
+    metrics = MatchMetrics(
+        players=[_player("J1"), _player("J2")],
+        pairs=[PairMetrics(("J1", "J2"), 3.2, 60.0, True)],
+    )
+    points = [Point(10.0, 25.0, 0.9, 1.0), Point(70.0, 75.0, 0.2, 0.5)]
+    html = render_report("2026-12-06_1140", metrics, points, tmp_path)
+    assert WARNING[:30] in html
+    assert "data:image/jpeg;base64," in html
+    assert "J1" in html and "J2" in html
+    assert "0:10 - 0:25" in html and "(revisar)" in html
+    assert "http://" not in html and "https://" not in html
+
+
+def test_report_without_points(tmp_path: Path) -> None:
+    html = render_report("x", MatchMetrics(players=[], pairs=[]), None, tmp_path)
+    assert "—" in html
