@@ -483,6 +483,28 @@ def points_cmd(
         )
 
 
+@app.command("identidad-sim", hidden=True)
+def identity_sim_cmd(
+    match: Annotated[str, typer.Argument(help="Partido procesado (con detecciones).")],
+    config: ConfigOption = None,
+) -> None:
+    """Prueba de desarrollo: compara métodos de identidad, también con ropa igual simulada."""
+    from padel.court.calibration import load_calibration
+    from padel.players.identity_sim import compare
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    calibration = load_calibration(match_dir)
+    if calibration is None:
+        typer.echo("Calibra y procesa antes el partido.", err=True)
+        raise typer.Exit(code=1)
+    for name, a in compare(match_dir, calibration.homography).items():
+        typer.echo(
+            f"{name}: igual {a.same:.0%} · cubierto {a.covered:.0%} · "
+            f"con el mejor renombrado {a.best_relabel:.0%}"
+        )
+
+
 @app.command("eval")
 def eval_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],

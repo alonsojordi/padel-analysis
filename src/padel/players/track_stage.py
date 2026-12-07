@@ -255,7 +255,10 @@ def run_track(
         return _run_track(match_dir, homography)
 
 
-def _run_track(match_dir: Path, homography: Homography) -> Tracks:
+def prepare_timeline(
+    match_dir: Path, homography: Homography
+) -> tuple[list[tuple[float, list[Candidate]]], dict[str, Look] | None]:
+    """Candidates per sample without fixed objects or non-players, and the colour models."""
     samples = load_samples(match_dir)
     per_sample = [candidates_for(s, homography) for s in samples]
     coarse = static_cells(per_sample)
@@ -267,12 +270,15 @@ def _run_track(match_dir: Path, homography: Homography) -> Tracks:
     models = build_look_models(cleaned)
     timeline = [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)]
     if models:
-        accepted = [
+        timeline = [
             (t, [c for c in cands if _looks_like_a_player(c, models)]) for t, cands in timeline
         ]
-        result = track_with_models(accepted, models)
-    else:
-        result = track_players(timeline)
+    return timeline, models
+
+
+def _run_track(match_dir: Path, homography: Homography) -> Tracks:
+    accepted, models = prepare_timeline(match_dir, homography)
+    result = track_with_models(accepted, models) if models else track_players(accepted)
     segments = play_segments(result.frames)
     tracks = Tracks(result=result, segments=segments, report=_report(models, result, segments))
     tmp = match_dir / (TRACKS_FILE + ".part")

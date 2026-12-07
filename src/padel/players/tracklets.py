@@ -199,6 +199,16 @@ def track_with_models(
     tracklets = build_tracklets(samples)
     models = refine_models(tracklets, models)
     owner = assign_identities(tracklets, models)
+    return frames_from_owner(samples, tracklets, owner, models)
+
+
+def frames_from_owner(
+    samples: Sequence[tuple[float, Sequence[Candidate]]],
+    tracklets: list[Tracklet],
+    owner: dict[int, str],
+    models: dict[str, Look] | None,
+) -> TrackResult:
+    """Per-sample player states from an identity for each tracklet."""
     at: dict[float, dict[str, tuple[Candidate, int]]] = {}
     for k, pid in owner.items():
         for t, c in tracklets[k].members:
@@ -213,6 +223,10 @@ def track_with_models(
                 c, k = here[pid]
                 last_seen[pid] = (t, c.x, c.y)
                 short = len(tracklets[k].members) < 3
+                own = best = None
+                if models is not None:
+                    own = distance(models[pid], c.look)
+                    best = min(distance(m, c.look) for m in models.values())
                 players.append(
                     PlayerState(
                         player_id=pid,
@@ -221,8 +235,8 @@ def track_with_models(
                         y=c.y,
                         box=c.box,
                         doubtful=short,
-                        look_own=distance(models[pid], c.look),
-                        look_best=min(distance(m, c.look) for m in models.values()),
+                        look_own=own,
+                        look_best=best,
                     )
                 )
             elif pid in last_seen and t - last_seen[pid][0] <= COAST_S:

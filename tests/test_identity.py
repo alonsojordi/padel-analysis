@@ -130,3 +130,34 @@ def test_identities_survive_a_pause_and_a_change_of_sides() -> None:
     assert all(p.state == "seen" for p in last.values())
     assert last["J1"].y is not None and last["J1"].y > 10  # J1 now on the far side
     assert last["J3"].y is not None and last["J3"].y < 10
+
+
+def test_continuity_keeps_partners_apart_without_colour() -> None:
+    import math
+
+    from padel.players.continuity import assign_by_continuity
+    from padel.players.identity import Candidate
+    from padel.players.tracklets import build_tracklets
+
+    def cand(x: float, y: float) -> Candidate:
+        return Candidate(x=x, y=y, score=0.9, box=(0.0, 0.0, 10.0, 20.0), look=None)
+
+    # Near team J1 (left) and J2 (right); far team J3, J4. Everyone sways a little.
+    samples = []
+    for k in range(120):
+        t = k * 0.2
+        w = math.sin(t / 3)
+        samples.append(
+            (
+                t,
+                [
+                    cand(2.5 + w, 4.0),
+                    cand(7.5 - w, 4.5),
+                    cand(2.5 - w, 15.0),
+                    cand(7.5 + w, 15.5),
+                ],
+            )
+        )
+    owner = assign_by_continuity(build_tracklets(samples), None, 0.0)
+    labels = {k: pid for k, pid in owner.items()}
+    assert sorted(labels.values()) == ["J1", "J2", "J3", "J4"]
