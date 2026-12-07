@@ -77,6 +77,12 @@ def candidates_for(sample: Sample, homography: Homography) -> list[Candidate]:
     ]
 
 
+def _looks_like_a_player(c: Candidate, models: dict[str, Look]) -> bool:
+    return (
+        c.look is None or min(distance(m, c.look) for m in models.values()) <= identity.LOOK_ACCEPT
+    )
+
+
 def _cell(c: Candidate) -> tuple[int, int]:
     return int(c.x // STATIC_CELL_M), int(c.y // STATIC_CELL_M)
 

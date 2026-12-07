@@ -83,3 +83,42 @@ def test_tracker_with_models_ignores_spectator_and_survives_side_change() -> Non
             assert not (
                 p.state == "seen" and p.x is not None and p.x > 9.8 and 8.5 < (p.y or 0) < 9.5
             )
+
+
+def test_tracklets_keep_labels_when_partners_swap_places() -> None:
+    from padel.players.tracklets import track_with_models
+
+    rng = np.random.default_rng(5)
+    models = build_look_models(match(rng))
+    assert models is not None
+    samples = []
+    for k in range(120):  # J1 and J2 walk towards each other, pass, and keep going
+        t = k * 0.2
+        a = 2.5 + 5.0 * (k / 119)
+        b = 7.5 - 5.0 * (k / 119)
+        samples.append(
+            (t, [cand(a, 4.0, 0), cand(b, 4.3, 1), cand(2.5, 16.0, 2), cand(7.5, 16.0, 3)])
+        )
+    result = track_with_models(samples, models)
+    last = {p.player_id: p for p in result.frames[-1].players}
+    assert last["J1"].state == "seen" and last["J1"].x is not None and last["J1"].x > 6.5
+    assert last["J2"].state == "seen" and last["J2"].x is not None and last["J2"].x < 3.5
+    early = {p.player_id: p for p in result.frames[2].players}
+    assert early["J1"].x is not None and early["J1"].x < 4
+
+
+def test_tracklets_leave_spectators_unlabelled() -> None:
+    from padel.players.tracklets import track_with_models
+
+    rng = np.random.default_rng(6)
+    models = build_look_models(match(rng))
+    assert models is not None
+    samples = [
+        (k * 0.2, [cand(2.5, 4.0, 0), cand(7.5, 4.0, 1), cand(2.5, 16.0, 2), cand(9.9, 9.0, 7)])
+        for k in range(60)
+    ]
+    result = track_with_models(samples, models)
+    for frame in result.frames:
+        for p in frame.players:
+            assert not (p.state == "seen" and p.x is not None and p.x > 9.0)
+    assert result.frames[-1].players[3].state != "seen"  # J4 is absent
