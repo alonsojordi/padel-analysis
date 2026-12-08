@@ -89,3 +89,16 @@ def test_tracknet_locate_and_tracker_with_stub_session(tmp_path) -> None:  # typ
     obs = TrackNetBallTracker(model, session=Stub()).track(frames)
     assert [o.frame for o in obs] == [1, 5]
     assert abs(obs[0].x - 63 * 2.5) < 3
+
+
+def test_make_tracker_chooses_the_method(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import pytest
+
+    from padel.ball.classical import ClassicalBallTracker
+    from padel.ball.stage import BallMethodError, make_tracker
+
+    assert isinstance(make_tracker("clasico", tmp_path), ClassicalBallTracker)
+    with pytest.raises(BallMethodError):
+        make_tracker("tracknet", tmp_path)  # model file missing
+    with pytest.raises(BallMethodError):
+        make_tracker("otro", tmp_path)

@@ -21,6 +21,24 @@ ZOOM = 4
 HALF = 40  # half-size in pixels of the zoomed window
 
 
+class BallMethodError(Exception):
+    """The requested ball method is unknown or its model is missing."""
+
+
+def make_tracker(method: str, models_dir: Path) -> BallTracker:
+    """``clasico`` (frame difference + Kalman) or ``tracknet`` (exported TrackNetV3)."""
+    if method == "clasico":
+        return ClassicalBallTracker()
+    if method == "tracknet":
+        from padel.ball.tracknet import TrackNetBallTracker
+
+        model = models_dir / "tracknet-v3.onnx"
+        if not model.is_file():
+            raise BallMethodError("Falta tracknet-v3.onnx: ver scripts/export_tracknet.py.")
+        return TrackNetBallTracker(model)
+    raise BallMethodError("El método es clasico o tracknet.")
+
+
 @dataclass(frozen=True)
 class BallStats:
     frames: int

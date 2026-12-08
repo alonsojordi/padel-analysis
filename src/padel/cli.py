@@ -563,7 +563,7 @@ def ball_cmd(
     config: ConfigOption = None,
 ) -> None:
     """Experimento (iteración 7): sigue la bola en un tramo y prepara imágenes para comprobarlo."""
-    from padel.ball.stage import run_ball
+    from padel.ball.stage import BallMethodError, make_tracker, run_ball
     from padel.court.calibration import load_calibration
     from padel.video.proxy import PROXY_NAME
 
@@ -573,6 +573,11 @@ def ball_cmd(
     if calibration is None:
         typer.echo("Calibra antes el partido.", err=True)
         raise typer.Exit(code=1)
+    try:
+        tracker = make_tracker(metodo, settings.paths.models_dir)
+    except BallMethodError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
     with progress_bar("Siguiendo la bola") as report:
         stats = run_ball(
             match_dir,
@@ -581,6 +586,7 @@ def ball_cmd(
             desde,
             segundos,
             etiqueta,
+            tracker=tracker,
             progress=report,
         )
     typer.echo(

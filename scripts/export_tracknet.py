@@ -7,6 +7,8 @@ code is only imported from the clone; none of it is copied into this repository.
     uv venv C:\\padel\\export-venv-tn
     uv pip install --python C:\\padel\\export-venv-tn torch numpy ^
         --index-url https://download.pytorch.org/whl/cpu
+    uv pip install --python C:\\padel\\export-venv-tn opencv-python-headless pillow pandas ^
+        parse onnx onnxscript
     C:\\padel\\export-venv-tn\\Scripts\\python scripts\\export_tracknet.py ^
         CLONE CKPT C:\\padel\\models
 
