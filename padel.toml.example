@@ -8,7 +8,7 @@ models_dir = "C:/padel/models"
 
 [processing]
 # Fotogramas por segundo analizados para jugadores (el vídeo puede ser de 30 o 60 fps)
-player_fps = 5
+player_fps = 10
 # Duración de cada bloque reanudable, en segundos
 chunk_seconds = 60
 # Lado mayor de la imagen que entra al detector (px)

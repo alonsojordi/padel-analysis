@@ -44,8 +44,25 @@ guarda `perfil.json` con el tiempo de cada etapa.
    dos mosaicos la pareja del fondo sale completa en el 91,7 % de las fotos frente al 89,0 % actual,
    pero añade ≈ 420 ms por foto. No compensa.
 
+8. **Banco de regresión, 4 partidos** (`padel regresion`, identidades en juego; referencia guardada
+   el 8 dic con el método anterior a 10 fps). Las fotos de verdad que caen en calentamiento o pausas
+   ya no se cuentan (ver decisión 7):
+
+   | Partido | Referencia | Solo seguimiento nuevo | 5 fps | 7 fps |
+   |---|---|---|---|---|
+   | 1158 | 98 % | 98 % | 86 % | 95 % |
+   | 1209 (cámara 1,7 m) | 70 % | 72 % | 92 % | 87 % |
+   | 1140 | 75 % | 96 % | 94 % | 91 % |
+   | 1210 | 84 % | 88 % | 88 % | 83 % |
+   | Minutos de proceso por minuto de vídeo | ≈ 5,9 | — | 1,2-1,6 | 1,4-2,1 |
+
+   Los puntos no cambian en ningún caso. Con 5 y 7 fps el 1158 baja más de 2 puntos, que es el
+   límite del banco.
+
 ## Decisión
-1. **5 fps por defecto** (opción A), el único ajuste que cumple las 3 h.
+1. **10 fps por defecto.** Jordi decidió (8 dic) que, si 7 fps bajaba algo, se quedaba en 10 fps:
+   el objetivo de 3 h no se cumple en este portátil, pero no se pierde precisión, y en un ordenador
+   o servidor más potente irá mucho más rápido.
 2. **Se lee el vídeo original** con FFmpeg (escalar y bajar fps antes del mapeo de tonos). La copia
    ligera solo se hace si se pide (`padel ingest --copia-ligera`, oculta). Los clips se cortan del
    original.
@@ -56,16 +73,17 @@ guarda `perfil.json` con el tiempo de cada etapa.
    nativo (Apache-2.0). Su paquete arrastra `openvino-telemetry`, que solo usan sus herramientas de
    conversión: la app nunca lo importa y un test lo comprueba.
 5. **Colores de ropa, 8 intentos**: el agrupamiento se repite con 8 semillas y se queda el de
-   mayor coherencia de color. Cuesta unos 30 s por partido y quita la lotería de identidades.
+   mayor coherencia de color. Cuesta unos 30-60 s por partido y quita la lotería de identidades.
 6. **Suavizado en segundos** (0,5 s cerca, 0,9 s lejos), no en muestras, para que no cambie al
    cambiar los fps.
+7. **El banco no cuenta los momentos que no se analizan**: una foto de verdad sin ninguna muestra a
+   menos de 0,6 s se deja fuera y se informa aparte («N fotos fuera del juego analizado»). Aprobado
+   por Jordi el 8 dic.
 
 ## Consecuencias
-- Un partido de 90 min pasa de ≈ 9 h a ≈ 2,1 h, sin copia previa ni espacio extra en disco.
-- La distancia del jugador del fondo sale hasta un 9 % más baja que a 10 fps (el criterio era
-  5 %): con menos fotos se pierden pasos cortos. Los demás jugadores quedan dentro del 5 %.
-- Las identidades bajan de 94 % a 88 % en este partido. La variación entre pasadas es de ese
-  mismo orden; hace falta el banco de pruebas de regresión con más partidos para saber si es
-  una pérdida real.
-- Ordenadores sin gráfica Intel: todo en CPU, ≈ 2,2 min por minuto (≈ 3,3 h por partido de 90 min).
-- `player_fps = 10` en un `padel.toml` local anula todo esto: hay que cambiarlo a 5.
+- Un partido de 90 min pasa de ≈ 9 h a ≈ 4 h en este portátil (2,7 min por minuto de vídeo), sin
+  copia previa ni espacio extra en disco. No cumple las 3 h; con 5 fps serían ≈ 2 h, a costa de
+  identidades en algún partido.
+- Ordenadores sin gráfica Intel: todo en CPU, ≈ 4 min por minuto a 10 fps.
+- Las distancias cambian respecto a la v0 (el banco avisa): ahora no se suman los paseos del
+  calentamiento ni de las pausas, y el suavizado depende del tiempo y no del número de muestras.

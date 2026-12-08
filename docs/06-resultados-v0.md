@@ -152,21 +152,21 @@ Lectura: el modelo entrenado en bádminton ya es útil (de 6 % a 56 % de precisi
 Partido 1158 (11,9 min, cámara baja), portátil i7-6700HQ con gráfica integrada HD 530, enchufado.
 Detalle y decisiones en el ADR 0007. Tiempos en minutos de proceso por minuto de vídeo.
 
-| Etapa | Antes (v0: copia 720p, 10 fps, CPU, todo el vídeo) | Ahora (original, 5 fps, gráfica + CPU, solo juego) |
-|---|---|---|
-| Copia ligera 720p al importar | 1,0-1,4 | ya no se hace |
-| Buscar el juego en el audio | — | 0,00 (analiza el 94 % del vídeo) |
-| Leer fotogramas | 0,04 | 0,02 |
-| Preparar imágenes para el detector | 0,14 | 0,13 |
-| Detectar jugadores (2 mosaicos) | 4,49 | 1,32 (los dos mosaicos a la vez) |
-| Color de ropa y resto | 0,03 | 0,05 (incluye 8 intentos de colores) |
-| **Total** | **≈ 5,9** | **1,42** |
-| **Partido de 90 min** | **≈ 8,9 h** | **≈ 2,1 h** |
+| Etapa | Antes (v0: copia 720p, 10 fps, CPU, todo el vídeo) | Ahora, elegido (original, 10 fps, gráfica + CPU, solo juego) | Con 5 fps |
+|---|---|---|---|
+| Copia ligera 720p al importar | 1,0-1,4 | ya no se hace | ya no se hace |
+| Buscar el juego en el audio | — | 0,00 (analiza el 94 % del vídeo) | 0,00 |
+| Leer fotogramas | 0,04 | 0,04 | 0,02 |
+| Preparar imágenes para el detector | 0,14 | 0,30 | 0,13 |
+| Detectar jugadores (2 mosaicos) | 4,49 | 2,51 (los dos mosaicos a la vez) | 1,32 |
+| Color de ropa, seguimiento y resto | 0,03 | 0,13 (incluye 8 intentos de colores) | 0,05 |
+| **Total** | **≈ 5,9** | **2,68** | **1,42** |
+| **Partido de 90 min** | **≈ 8,9 h** | **≈ 4,0 h** | **≈ 2,1 h** |
 
-Precisión frente a la referencia a 10 fps (mismo partido, mismo método de colores): identidades
-88 % (referencia 94 %), puntos 6 de 10 a ±2 s (igual), distancias 0, −3, −4 y −9 % (el −9 % es el
-jugador del fondo), zonas dentro de 4 puntos. A 10 fps con la gráfica el partido tardaría ≈ 4,0 h.
-Sin gráfica Intel (solo CPU) a 5 fps: 2,2 min por minuto, ≈ 3,3 h.
+Se elige 10 fps porque con 5 y 7 fps el partido 1158 pierde identidades en el banco de regresión
+(98 % → 86 % y 95 %; tabla en el ADR 0007). Decisión de Jordi: mejor precisión ahora y más
+velocidad con un ordenador o servidor más potente. Sin gráfica Intel (solo CPU) a 5 fps: 2,2 min
+por minuto.
 
 Mitad lejana en 1080p (300 fotos de juego del 1158, CPU): la pareja del fondo sale completa en el
 89,0 % de las fotos con el método actual (2 mosaicos de 720p sobre toda la pista). Recortando solo
