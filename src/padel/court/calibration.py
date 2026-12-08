@@ -34,6 +34,7 @@ from padel.court.homography import (
     fit_homography,
     reprojection_errors,
 )
+from padel.video.frames import VideoSource
 
 CALIBRATION_FILE = "calibration.json"
 OVERLAY_FILE = "calibration.jpg"
@@ -68,8 +69,15 @@ class Calibration(BaseModel):
         return max(self.reprojection_px.values()) / self.image_size[0]
 
 
-def read_frames(video: Path, count: int = 15) -> list[Image]:
+def read_frames(video: Path | VideoSource, count: int = 15) -> list[Image]:
     """``count`` frames spread over the video (skipping the first and last 5 %)."""
+    if not isinstance(video, Path):
+        times = np.linspace(video.duration * 0.05, video.duration * 0.95, count)
+        found = [video.frame_at(float(t)) for t in times]
+        frames_read = [f.copy() for f in found if f is not None]
+        if not frames_read:
+            raise CalibrationError("No se han podido leer fotogramas del vídeo.")
+        return frames_read
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         raise CalibrationError("No se puede abrir la copia ligera del vídeo.")
@@ -198,7 +206,9 @@ def calibrate_manual(
     )
 
 
-def recalibrate_from_clicks(match_dir: Path, proxy: Path, source_digest: str) -> CalibrationOutcome:
+def recalibrate_from_clicks(
+    match_dir: Path, proxy: Path | VideoSource, source_digest: str
+) -> CalibrationOutcome:
     """Redo a semi-automatic calibration with the clicks already stored (no new clicks).
 
     The previous result is kept as ``calibration_anterior.json`` for comparison.
@@ -272,7 +282,7 @@ class CalibrationOutcome(BaseModel):
 
 def run_calibration(
     match_dir: Path,
-    proxy: Path,
+    proxy: Path | VideoSource,
     source_digest: str,
     *,
     manual: bool = False,

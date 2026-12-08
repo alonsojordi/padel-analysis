@@ -38,6 +38,10 @@ class ProcessingConfig(_Section):
     chunk_seconds: int = Field(default=60, ge=5, le=3600)
     detector_input: int = Field(default=640, ge=128, le=2048, multiple_of=32)
     threads: int = Field(default=0, ge=0, le=256)
+    # T-82: analyse only the play found in the audio (warm-up, breaks and long pauses skipped)
+    only_play: bool = True
+    # T-84: how the detector runs (cpu, openvino-cpu, openvino-gpu)
+    detector_backend: Literal["cpu", "openvino-cpu", "openvino-gpu"] = "cpu"
 
 
 class BallConfig(_Section):

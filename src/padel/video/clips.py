@@ -1,6 +1,8 @@
-"""One short video clip per detected point (T-51), cut from the lightweight proxy with FFmpeg.
+"""One short video clip per detected point (T-51), cut with FFmpeg.
 
-Clips are silent (the proxy has no audio) and are re-encoded so the cut is exact. A clip that
+Since T-81 the clips are cut from the original recording (scaled to 720p and, if HDR, converted
+to normal colour); older matches may still use the lightweight proxy. Clips are silent and are
+re-encoded so the cut is exact. A clip that
 already exists is skipped, so an interrupted run resumes where it stopped.
 """
 
@@ -33,11 +35,19 @@ def clip_window(point: Point, duration: float) -> tuple[float, float]:
     return start, max(0.5, end - start)
 
 
-def clip_command(ffmpeg: str, proxy: Path, target: Path, start: float, length: float) -> list[str]:
+def clip_command(
+    ffmpeg: str,
+    video: Path,
+    target: Path,
+    start: float,
+    length: float,
+    video_filter: str | None = None,
+) -> list[str]:
+    vf = ["-vf", video_filter] if video_filter else []
     return [
         ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-        "-ss", f"{start:.3f}", "-i", str(proxy), "-t", f"{length:.3f}",
-        "-map", "0:v:0", "-an", "-map_metadata", "-1",
+        "-ss", f"{start:.3f}", "-i", str(video), "-t", f"{length:.3f}",
+        "-map", "0:v:0", "-an", "-map_metadata", "-1", *vf,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
         "-movflags", "+faststart", str(target),
     ]  # fmt: skip
@@ -49,6 +59,7 @@ def make_clips(
     points: list[Point],
     duration: float,
     progress: Callable[[int, int], None] | None = None,
+    video_filter: str | None = None,
 ) -> list[Path]:
     """Cut one clip per point into ``<match>/clips``; returns the paths in point order."""
     ffmpeg = require_tool("ffmpeg")
@@ -61,7 +72,7 @@ def make_clips(
             start, length = clip_window(point, duration)
             tmp = out / f"punto-{k:02d}.tmp.mp4"
             result = subprocess.run(  # noqa: S603 - fixed arguments, no shell
-                clip_command(ffmpeg, proxy, tmp, start, length),
+                clip_command(ffmpeg, proxy, tmp, start, length, video_filter),
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

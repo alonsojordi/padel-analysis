@@ -16,6 +16,8 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict
 
+from padel.core.timing import Timings, maybe
+
 Image = npt.NDArray[np.uint8]
 FloatArray = npt.NDArray[np.float32]
 
@@ -162,6 +164,7 @@ class OnnxDetector:
                 str(model_path), options, providers=["CPUExecutionProvider"]
             )
         self._session = session
+        self.timings: Timings | None = None  # set by the caller to measure each part (T-80)
         self._input = session.get_inputs()[0].name
         self.output_names = [o.name for o in session.get_outputs()]
 
@@ -173,15 +176,21 @@ class OnnxDetector:
 
     def detect(self, frame: Image) -> list[Detection]:
         height, width = frame.shape[:2]
+        t = self.timings
         if self.kind == "rfdetr":
-            outputs = self._session.run(
-                None, {self._input: preprocess_rfdetr(frame, self.input_size)}
-            )
-            boxes, logits = _split_rfdetr(outputs)
-            return postprocess_rfdetr(boxes, logits, (width, height))
-        blob, ratio = letterbox(frame, self.input_size)
-        raw = self._session.run(None, {self._input: blob})[0]
-        return postprocess_yolox(np.asarray(raw)[0], ratio, self.input_size)
+            with maybe(t, "preprocesado"):
+                blob = preprocess_rfdetr(frame, self.input_size)
+            with maybe(t, "inferencia"):
+                outputs = self._session.run(None, {self._input: blob})
+            with maybe(t, "postprocesado"):
+                boxes, logits = _split_rfdetr(outputs)
+                return postprocess_rfdetr(boxes, logits, (width, height))
+        with maybe(t, "preprocesado"):
+            blob, ratio = letterbox(frame, self.input_size)
+        with maybe(t, "inferencia"):
+            raw = self._session.run(None, {self._input: blob})[0]
+        with maybe(t, "postprocesado"):
+            return postprocess_yolox(np.asarray(raw)[0], ratio, self.input_size)
 
 
 def _split_rfdetr(outputs: Sequence[Any]) -> tuple[FloatArray, FloatArray]:
@@ -198,6 +207,7 @@ def detect_tiled(
     columns: int = 2,
     overlap: float = 0.15,
     iou: float = 0.5,
+    timings: Timings | None = None,
 ) -> list[Detection]:
     """Run the detector on side-by-side tiles of ``region`` (no upscaling) and merge them.
 
@@ -213,24 +223,39 @@ def detect_tiled(
         left = round(x1 + c * step)
         right = min(round(left + tile), x2)
         crop: Image = frame[y1:y2, left:right]
-        found.extend(
-            Detection(x1=d.x1 + left, y1=d.y1 + y1, x2=d.x2 + left, y2=d.y2 + y1, score=d.score)
-            for d in detector.detect(crop)
-        )
+        with maybe(timings, f"mosaico_{c + 1}"):
+            found.extend(
+                Detection(x1=d.x1 + left, y1=d.y1 + y1, x2=d.x2 + left, y2=d.y2 + y1, score=d.score)
+                for d in detector.detect(crop)
+            )
     if len(found) < 2:
         return found
-    boxes = [[d.x1, d.y1, d.x2 - d.x1, d.y2 - d.y1] for d in found]
-    picked = cv2.dnn.NMSBoxes(boxes, [d.score for d in found], 0.0, iou)
-    return [found[i] for i in np.asarray(picked).reshape(-1)]
+    with maybe(timings, "nms"):
+        boxes = [[d.x1, d.y1, d.x2 - d.x1, d.y2 - d.y1] for d in found]
+        picked = cv2.dnn.NMSBoxes(boxes, [d.score for d in found], 0.0, iou)
+        return [found[i] for i in np.asarray(picked).reshape(-1)]
 
 
-def open_detector(path: Path, kind: Kind, threads: int = 0) -> OnnxDetector:
+Backend = Literal["cpu", "openvino-cpu", "openvino-gpu"]
+
+
+def providers_for(backend: Backend) -> list[Any]:
+    """ONNX Runtime execution providers for a backend (T-84). CPU is always the fallback."""
+    if backend == "cpu":
+        return ["CPUExecutionProvider"]
+    device = "GPU" if backend == "openvino-gpu" else "CPU"
+    return [("OpenVINOExecutionProvider", {"device_type": device}), "CPUExecutionProvider"]
+
+
+def open_detector(
+    path: Path, kind: Kind, threads: int = 0, backend: Backend = "cpu"
+) -> OnnxDetector:
     """Open an ONNX model file; the input size is read from the file itself."""
     import onnxruntime as ort
 
     options = ort.SessionOptions()
     options.intra_op_num_threads = threads
-    session = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    session = ort.InferenceSession(str(path), options, providers=providers_for(backend))
     shape = session.get_inputs()[0].shape
     size = shape[2] if isinstance(shape[2], int) else 640
     return OnnxDetector(path, kind, size, session=session)

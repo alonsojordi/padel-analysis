@@ -11,6 +11,7 @@ import numpy as np
 
 from padel.players.identity import Frame
 from padel.players.track_stage import Segment
+from padel.video.frames import VideoSource
 from padel.vision.detector import Image
 
 ProgressFn = Callable[[int, int], None]
@@ -38,40 +39,35 @@ def draw_frame(image: Image, frame: Frame, in_play: bool) -> Image:
 
 def write_debug_video(
     match_dir: Path,
-    proxy: Path,
+    video: VideoSource,
     frames: list[Frame],
     segments: list[Segment],
-    source_fps: int,
     progress: ProgressFn | None = None,
 ) -> Path:
     """Write the debug video, one picture per tracked sample."""
     out_path = match_dir / DEBUG_VIDEO
-    cap = cv2.VideoCapture(str(proxy))
+    width, height = video.size
+    step = (frames[1].t - frames[0].t) if len(frames) > 1 else 0.2
+    writer = cv2.VideoWriter(
+        str(out_path), cv2.VideoWriter.fourcc(*"mp4v"), max(1.0 / step, 1.0), (width, height)
+    )
+    starts = [s.start for s in segments]
+    ends = [s.end for s in segments]
+    k = 0
     try:
-        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        step = (frames[1].t - frames[0].t) if len(frames) > 1 else 0.2
-        writer = cv2.VideoWriter(
-            str(out_path),
-            cv2.VideoWriter.fourcc(*"mp4v"),
-            max(1.0 / step, 1.0),
-            (width, height),
-        )
-        starts = [s.start for s in segments]
-        ends = [s.end for s in segments]
-        try:
-            for n, frame in enumerate(frames, start=1):
-                cap.set(cv2.CAP_PROP_POS_FRAMES, round(frame.t * source_fps))
-                ok, image = cap.read()
-                if not ok:
-                    break
-                k = bisect.bisect_right(starts, frame.t) - 1
-                in_play = k >= 0 and frame.t <= ends[k]
-                writer.write(draw_frame(np.asarray(image, dtype=np.uint8), frame, in_play))
-                if progress:
-                    progress(n, len(frames))
-        finally:
-            writer.release()
+        for t, image in video.window(0.0, video.duration, 1.0 / step):
+            while k < len(frames) and frames[k].t < t - step / 2:
+                k += 1
+            if k >= len(frames):
+                break
+            frame = frames[k]
+            if abs(frame.t - t) > step / 2:
+                continue  # a gap with no detection (e.g. a break that was skipped)
+            j = bisect.bisect_right(starts, frame.t) - 1
+            in_play = j >= 0 and frame.t <= ends[j]
+            writer.write(draw_frame(np.asarray(image, dtype=np.uint8), frame, in_play))
+            if progress:
+                progress(k + 1, len(frames))
     finally:
-        cap.release()
+        writer.release()
     return out_path
