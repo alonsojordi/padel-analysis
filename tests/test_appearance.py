@@ -48,3 +48,24 @@ def test_blend_moves_towards_new_look() -> None:
     assert a is not None and b is not None
     mixed = blend(a, b, 0.5)
     assert distance(mixed, a) < distance(b, a)
+
+
+def test_black_and_white_outfits_stay_apart_under_dim_light() -> None:
+    import numpy as np
+
+    from padel.players.appearance import describe, distance
+
+    def person(torso: int, legs: int) -> np.ndarray:
+        img = np.full((200, 100, 3), 40, np.uint8)
+        img[36:100] = torso  # torso band of the box (0.18-0.50 of 200 px)
+        img[110:170] = legs
+        return img
+
+    box = (0.0, 0.0, 100.0, 200.0)
+    white_black = describe(person(200, 30), box)
+    black_white = describe(person(30, 200), box)
+    dim_white_black = describe(person(150, 30), box)  # white shirt in shade
+    bright_black_white = describe(person(80, 190), box)  # black shirt in sun
+    assert distance(white_black, black_white) > 0.8
+    assert distance(dim_white_black, bright_black_white) > 0.5
+    assert distance(white_black, dim_white_black) < 0.4

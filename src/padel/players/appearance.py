@@ -15,14 +15,14 @@ import numpy.typing as npt
 Image = npt.NDArray[np.uint8]
 Look = tuple[float, ...]
 
-LOOKS_VERSION = "colour-v2"
+LOOKS_VERSION = "colour-v3"
 HUE_BINS = 18  # 10 degrees each (OpenCV hue runs 0-179)
-PART_SIZE = HUE_BINS + 3  # + dark, white, grey shares
+VALUE_EDGES = (0, 50, 90, 130, 170, 210, 256)  # brightness bins for black / grey / white clothes
+VALUE_BINS = len(VALUE_EDGES) - 1
+PART_SIZE = HUE_BINS + VALUE_BINS
 DESCRIPTOR_SIZE = 2 * PART_SIZE  # torso then legs
 MIN_SATURATION = 45
 MIN_VALUE = 60
-WHITE_SATURATION = 40
-WHITE_VALUE = 170
 TORSO = (0.18, 0.50)  # vertical share of the box
 LEGS = (0.55, 0.85)
 MARGIN_X = 0.2
@@ -46,13 +46,15 @@ def _part(
         return None
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(np.int32)
     hue, sat, val = hsv[:, 0], hsv[:, 1], hsv[:, 2]
-    dark = val < MIN_VALUE
-    white = (~dark) & (sat < WHITE_SATURATION) & (val >= WHITE_VALUE)
-    grey = (~dark) & (sat < MIN_SATURATION) & ~white
-    coloured = ~(dark | white | grey)
+    coloured = (val >= MIN_VALUE) & (sat >= MIN_SATURATION)
     hist = np.bincount((hue[coloured] * HUE_BINS) // 180, minlength=HUE_BINS).astype(np.float64)
     hist = 0.25 * np.roll(hist, 1) + 0.5 * hist + 0.25 * np.roll(hist, -1)  # circular blur
-    parts = np.concatenate((hist, [dark.sum(), white.sum(), grey.sum()]))
+    # Everything without a clear hue (black, grey, white) goes by brightness, so a black shirt
+    # and a white shirt are told apart even when the exposure shifts them a little.
+    bright = np.histogram(val[~coloured], bins=VALUE_EDGES)[0].astype(np.float64)
+    padded = np.concatenate(([bright[0]], bright, [bright[-1]]))
+    bright = 0.2 * padded[:-2] + 0.6 * padded[1:-1] + 0.2 * padded[2:]
+    parts = np.concatenate((hist, bright))
     total = parts.sum()
     if total <= 0:
         return None

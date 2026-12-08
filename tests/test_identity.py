@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+from padel.players.appearance import DESCRIPTOR_SIZE, PART_SIZE
 from padel.players.identity import (
     Candidate,
     best_assignment,
@@ -88,7 +89,7 @@ def test_crossing_players_are_marked_doubtful() -> None:
 
 
 LOOKS = {
-    pid: tuple(1.0 if k % 21 == n else 0.0 for k in range(42))
+    pid: tuple(1.0 if k % PART_SIZE == n else 0.0 for k in range(DESCRIPTOR_SIZE))
     for n, pid in enumerate(("J1", "J2", "J3", "J4"))
 }
 
