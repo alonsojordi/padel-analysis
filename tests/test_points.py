@@ -65,3 +65,11 @@ def test_score_points() -> None:
     score = score_points(found, [(11.0, 21.5), (50.0, 60.0)])
     assert (score.reference, score.detected, score.matched) == (2, 2, 1)
     assert score.recall == 0.5 and score.precision == 0.5
+
+
+def test_clock_rounds_before_splitting() -> None:
+    from padel.points.segment import clock
+
+    assert clock(659.97) == "11:00.0"
+    assert clock(61.2) == "1:01.2"
+    assert clock(0.0) == "0:00.0"

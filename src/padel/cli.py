@@ -457,7 +457,7 @@ def points_cmd(
     """Busca el inicio y el final de cada punto a partir del movimiento de los jugadores (T-40)."""
     from padel.metrics.positions import load_positions
     from padel.points.audio import AUDIO_FILE, extract_audio, load_hits
-    from padel.points.segment import find_points, save_points, smooth_activity
+    from padel.points.segment import clock, find_points, save_points, smooth_activity
 
     settings = _settings_or_exit(config)
     match_dir = settings.paths.work_dir / match
@@ -485,8 +485,7 @@ def points_cmd(
     typer.echo(f"Puntos encontrados: {len(found)}")
     for k, p in enumerate(found, 1):
         typer.echo(
-            f"  {k:2d}. {p.start // 60:.0f}:{p.start % 60:04.1f} - "
-            f"{p.end // 60:.0f}:{p.end % 60:04.1f} ({p.end - p.start:4.1f} s, "
+            f"  {k:2d}. {clock(p.start)} - {clock(p.end)} ({p.end - p.start:4.1f} s, "
             f"confianza {p.confidence:.0%})"
         )
 

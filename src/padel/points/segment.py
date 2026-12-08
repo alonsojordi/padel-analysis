@@ -44,6 +44,12 @@ class Point:
     activity: float  # mean activity inside, m/s
 
 
+def clock(seconds: float) -> str:
+    """``m:ss.s`` with the rounding applied before splitting (never ``10:60.0``)."""
+    tenths = round(seconds * 10)
+    return f"{tenths // 600}:{(tenths % 600) / 10:04.1f}"
+
+
 def activity_curve(pos: Positions) -> FloatArray:
     """Median speed of the players seen at each sample (m/s); NaN where fewer than 3 are seen."""
     n = len(pos.t)
