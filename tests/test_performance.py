@@ -113,3 +113,11 @@ def test_original_video_reads_sampled_frames(tmp_path: Path) -> None:
     first = next(iter(video.window(0.0, 6.0, 30)))
     assert first[0] == 0.0
     assert len(video.digest()) == 16
+
+
+def test_smoothing_window_is_in_seconds() -> None:
+    from padel.metrics.positions import WINDOW_FAR_S, WINDOW_NEAR_S, odd_window
+
+    assert (odd_window(WINDOW_NEAR_S, 0.1), odd_window(WINDOW_FAR_S, 0.1)) == (5, 9)  # as in v0
+    assert (odd_window(WINDOW_NEAR_S, 0.2), odd_window(WINDOW_FAR_S, 0.2)) == (3, 5)
+    assert odd_window(0.1, 1.0) == 1
