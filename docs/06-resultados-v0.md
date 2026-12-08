@@ -146,3 +146,15 @@ TrackNetV3 (MIT, código y pesos; ver `THIRD_PARTY.md`) exportado a ONNX (`scrip
 Comprobación a mano (22 fotogramas del tramo 1158, mismos criterios que la línea base): de 16 círculos, **9 estaban sobre la bola (56 %)**; la bola en juego se veía en 19 imágenes y el modelo la marcó bien en 9 (**47 % de las veces que se veía**). Línea base clásica: 1 de 16 círculos (6 %). El modelo apenas detecta la bola en la mitad cercana (2-17 fotogramas de 1 800), donde se ve más grande pero borrosa y cruzada por los jugadores.
 
 Lectura: el modelo entrenado en bádminton ya es útil (de 6 % a 56 % de precisión) sin ajustar nada, pero no es fiable ni cubre la pareja cercana. Mejoras por probar: filtrar por trayectoria continua (descartar saltos imposibles), el segundo modelo de TrackNetV3 que rellena huecos, y ajuste fino con bolas marcadas de estos vídeos. La muestra es de 22 fotogramas de un solo tramo: orientativa.
+
+## Banco de regresión (8 dic 2026)
+`padel regresion` mide cada partido de referencia y lo compara con la última referencia guardada. Identidades: 24 fotogramas por partido con la persona de cada caja anotada por la ropa (≈80 cajas; las dudosas, vacías); se cuenta cada persona contra una única etiqueta durante todo el partido. Puntos: `points_truth.csv` con los puntos que Jordi confirmó o corrigió (1158: 9, 1209: 7; 1140 y 1210 sin hoja). Distancias: sin verdad real, solo cambios (>5 % avisa).
+
+| Partido | Identidades | Puntos acertados (±2 s) | Distancias por jugador (m) |
+|---|---|---|---|
+| 2026-12-06_1158 | 98 % | 5 de 9 | 695, 799, 836, 874 |
+| 2026-12-06_1140 | 75 % | sin hoja | 824, 973, 1157, 1331 |
+| 2026-12-06_1210 | 84 % | sin hoja | 1316, 1643, 1705, 2068 |
+| 2026-12-08_1209 (cámara 1,7 m) | 70 % | 0 de 7 | 643, 744, 860, 1037 |
+
+Repetir el seguimiento (`--procesar`) da exactamente las mismas cifras. Regla: un cambio se bloquea si las identidades bajan más de 2 puntos o los puntos más de 1 en cualquier partido.
