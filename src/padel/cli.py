@@ -595,6 +595,93 @@ def ball_cmd(
     )
 
 
+@app.command("regresion")
+def regression_cmd(
+    matches: Annotated[
+        list[str] | None,
+        typer.Argument(help="Partidos (por defecto, todos los que tienen referencia)."),
+    ] = None,
+    save: Annotated[
+        bool, typer.Option("--guardar", help="Guarda estos números como nueva referencia.")
+    ] = False,
+    retrack: Annotated[
+        bool,
+        typer.Option(
+            "--procesar", help="Repite antes el seguimiento (usa las detecciones guardadas)."
+        ),
+    ] = False,
+    truth: Annotated[
+        str | None,
+        typer.Option("--verdad", help="Prepara imágenes y hoja de identidades de este partido."),
+    ] = None,
+    config: ConfigOption = None,
+) -> None:
+    """Banco de regresión: identidades, puntos y distancias frente a la referencia guardada."""
+    from padel.eval.points_eval import POINTS_TRUTH_FILE
+    from padel.eval.regression import (
+        BASELINE_FILE,
+        IDENTITY_TRUTH_FILE,
+        compare,
+        export_truth,
+        load_baseline,
+        measure,
+        save_baseline,
+    )
+
+    settings = _settings_or_exit(config)
+    work = settings.paths.work_dir
+    if truth is not None:
+        info = load_match(work / truth)
+        if info is None:
+            typer.echo("Procesa antes el partido: padel process", err=True)
+            raise typer.Exit(code=1)
+        path = export_truth(work / truth, work / truth / info.proxy.file, info.proxy.fps)
+        typer.echo(f"Escribe en la columna «person» quién es cada caja (mira las imágenes): {path}")
+        return
+    names = matches or sorted(
+        d.name
+        for d in work.iterdir()
+        if d.is_dir() and ((d / IDENTITY_TRUTH_FILE).is_file() or (d / POINTS_TRUTH_FILE).is_file())
+    )
+    baseline_path = work / BASELINE_FILE
+    baseline = load_baseline(baseline_path)
+    snapshots = {}
+    failed = False
+    for name in names:
+        try:
+            snap = measure(work / name, retrack=retrack)
+        except FileNotFoundError as err:
+            typer.echo(f"{name}: falta {err}", err=True)
+            failed = True
+            continue
+        snapshots[name] = snap
+        ident = f"{snap.identity_rate:.0%}" if snap.identity_rate is not None else "sin hoja"
+        points = (
+            f"{snap.points_matched}/{snap.points_reference}"
+            if snap.points_reference is not None
+            else "sin hoja"
+        )
+        typer.echo(
+            f"{name}: identidades {ident} · puntos {points} (detectados {snap.points_detected}) "
+            f"· distancias {', '.join(f'{d:.0f}' for d in snap.distances_m)} m"
+        )
+        if name in baseline:
+            problems, warnings = compare(baseline[name], snap)
+            for w in warnings:
+                typer.echo(f"  Aviso: {w}")
+            for p in problems:
+                typer.echo(f"  EMPEORA: {p}")
+            failed = failed or bool(problems)
+        else:
+            typer.echo("  (sin referencia guardada)")
+    if save:
+        save_baseline(baseline_path, {**baseline, **snapshots})
+        typer.echo("Referencia guardada.")
+    elif failed:
+        typer.echo("Hay partidos que empeoran: no fusionar este cambio.", err=True)
+        raise typer.Exit(code=1)
+
+
 @app.command("eval")
 def eval_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],
