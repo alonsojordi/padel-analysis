@@ -553,6 +553,41 @@ def report_cmd(
         webbrowser.open(path.as_uri())
 
 
+@app.command("bola", hidden=True)
+def ball_cmd(
+    match: Annotated[str, typer.Argument(help="Partido calibrado.")],
+    desde: Annotated[float, typer.Option(help="Segundo donde empieza el tramo.")] = 0.0,
+    segundos: Annotated[float, typer.Option(help="Duración del tramo.")] = 30.0,
+    etiqueta: Annotated[str, typer.Option(help="Nombre del tramo.")] = "tramo1",
+    config: ConfigOption = None,
+) -> None:
+    """Experimento (iteración 7): sigue la bola en un tramo y prepara imágenes para comprobarlo."""
+    from padel.ball.stage import run_ball
+    from padel.court.calibration import load_calibration
+    from padel.video.proxy import PROXY_NAME
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    calibration = load_calibration(match_dir)
+    if calibration is None:
+        typer.echo("Calibra antes el partido.", err=True)
+        raise typer.Exit(code=1)
+    with progress_bar("Siguiendo la bola") as report:
+        stats = run_ball(
+            match_dir,
+            match_dir / PROXY_NAME,
+            calibration.homography,
+            desde,
+            segundos,
+            etiqueta,
+            progress=report,
+        )
+    typer.echo(
+        f"Fotogramas: {stats.frames} · bola encontrada en {stats.seen_fraction:.0%} "
+        f"(cerca {stats.seen_near}/{stats.near_frames}, lejos {stats.seen_far}/{stats.far_frames})"
+    )
+
+
 @app.command("eval")
 def eval_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],
