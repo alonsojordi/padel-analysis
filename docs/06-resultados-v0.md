@@ -1,6 +1,6 @@
 # Resultados v0
 
-Se rellena con números reales al cerrar cada iteración. Indicar siempre vídeo, montaje de cámara (bajo / elevado), configuración y fecha.
+Se rellena con números reales al cerrar cada iteración. Indicar siempre vídeo, montaje de cámara (altura), configuración y fecha.
 
 ## Rendimiento (portátil, CPU)
 | Vídeo | Duración | Montaje | Etapa | Tiempo | ms/fotograma |
@@ -107,7 +107,7 @@ En vez de medir recorridos, se usó una referencia pintada: la línea de saque c
 
 ## Resumen de cierre de la v0 (8 dic 2026)
 
-Cámara baja (~1 m, detrás del cristal), 3 partidos de 12-26 min, portátil sin GPU. No hay partido con cámara elevada: la comparación queda pendiente.
+Cámara baja (~1 m, detrás del cristal), 3 partidos de 12-26 min, portátil sin GPU. (La cámara elevada se descartó: ADR 0008.)
 
 | Etapa | Tiempo en el portátil (por minuto de vídeo) | Resultado |
 |---|---|---|
@@ -129,9 +129,8 @@ Un partido de 25 min tarda en total ≈ 2,5 horas de proceso en el portátil, ca
 - Los límites exactos de cada punto (±3-8 s en 4 de 10) y los saques fallados, que cuentan como punto.
 - La identidad si dos compañeros visten igual (64-96 % con permutación; ahora hay aviso).
 - Velocidad punta y sprints (probablemente inflados) y la pareja lejana.
-- Comparación con cámara elevada (sin partido grabado).
 
-**Siguiente paso recomendado**: grabar un partido con cámara elevada (3-4 m) según `03-guia-grabacion.md` y repetir el proceso: es el cambio más barato que puede arreglar la pareja lejana, la bola y los saques. Después, según los números, ajustar un modelo de bola con tus vídeos (marcar unas cientos de bolas; entrenar en CPU es lento, hay que valorar un alquiler de GPU puntual) o confirmar la licencia de un modelo ya entrenado. Propuesta de producto en el ADR 0005.
+**Siguiente paso recomendado** (actualizado el 8 dic: la cámara elevada se descartó, ADR 0008): con el montaje bajo de referencia, ajustar un modelo de bola con tus vídeos (marcar unas cientos de bolas; entrenar en CPU es lento, hay que valorar un alquiler de GPU puntual) o confirmar la licencia de un modelo ya entrenado. Propuesta de producto en el ADR 0005.
 
 #### Iteración 7 (8 dic 2026): modelo entrenado TrackNetV3
 TrackNetV3 (MIT, código y pesos; ver `THIRD_PARTY.md`) exportado a ONNX (`scripts/export_tracknet.py`) y ejecutado en CPU con onnxruntime desde `padel bola --metodo tracknet`. Mismos 3 tramos de 30 s. Tarda ≈ 5 min por cada 30 s de vídeo (unas 10 veces más lento que el tiempo real).
