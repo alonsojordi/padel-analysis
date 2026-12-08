@@ -7,9 +7,11 @@ so the four groups with the widest spatial spread are the four players.
 
 from __future__ import annotations
 
+from itertools import combinations
+
 import numpy as np
 
-from padel.players.appearance import Look, mean_look
+from padel.players.appearance import Look, distance, mean_look
 from padel.players.identity import PLAYER_IDS, Candidate
 
 CLUSTERS = 6
@@ -23,6 +25,9 @@ ITERATIONS = 25
 
 Entry = tuple[int, Candidate]  # (sample index, candidate)
 BIG_BOX = 0.0  # "big" = box height of at least this share of the 90th percentile (0 = all)
+ENSEMBLE = 0.0  # 1: try many groupings and keep the best separated one
+THRESHOLDS = (0.0, 0.2, 0.3, 0.4, 0.5)
+STARTS = 8
 PAIR_NAMING = 0.0  # 1: name by pair of first appearance when arrivals differ; 0: by position
 
 
@@ -39,12 +44,12 @@ def clean_candidates(per_sample: list[list[Candidate]]) -> list[Entry]:
     return clean
 
 
-def big_entries(entries: list[Entry]) -> list[Entry]:
+def big_entries(entries: list[Entry], share: float | None = None) -> list[Entry]:
     """Entries whose box is large (near the camera): their colours are the most reliable."""
     if not entries:
         return []
     heights = np.asarray([c.box[3] - c.box[1] for _, c in entries])
-    limit = BIG_BOX * float(np.percentile(heights, 90))
+    limit = (BIG_BOX if share is None else share) * float(np.percentile(heights, 90))
     return [e for e, h in zip(entries, heights, strict=True) if h >= limit]
 
 
@@ -68,8 +73,12 @@ def _kmeans(data: np.ndarray, k: int, rng: np.random.Generator) -> np.ndarray:
     return labels
 
 
-def _models_from(entries: list[Entry], seed: int) -> dict[str, Look] | None:
-    """Group the entries by colour and keep the four widest-moving groups."""
+def _models_from(entries: list[Entry], seed: int) -> tuple[dict[str, Look], float] | None:
+    """Group the entries by colour and keep the four widest-moving groups.
+
+    Returns the models and a quality: share of entries in the four groups times the smallest
+    colour distance between two of them (high = four clearly different, well covered players).
+    """
     if len(entries) < MIN_CLEAN:
         return None
     looks = np.sqrt(np.asarray([c.look for _, c in entries], dtype=np.float64))  # Hellinger
@@ -112,16 +121,30 @@ def _models_from(entries: list[Entry], seed: int) -> dict[str, Look] | None:
     models: dict[str, Look] = {}
     for pid, i in zip(PLAYER_IDS, order, strict=True):
         models[pid] = mean_look([m.look for _, m in groups[i][1] if m.look is not None])
-    return models
+    coverage = sum(len(m) for _, m in groups) / len(entries)
+    apart = min(distance(models[a], models[b]) for a, b in combinations(PLAYER_IDS, 2))
+    return models, coverage * apart
 
 
 def build_look_models(per_sample: list[list[Candidate]], seed: int = 0) -> dict[str, Look] | None:
     """The colour model of J1-J4, or ``None`` if four moving groups cannot be found.
 
-    Large (near) boxes are tried first because their colours are cleaner; if they do not
-    reveal four moving groups, all clean detections are used.
+    With ``ENSEMBLE`` on, many groupings are tried (several random starts, using all clean
+    detections or only the larger boxes at several thresholds) and the one whose four groups
+    are best separated and cover most detections wins. Otherwise a single grouping is used.
     """
     clean = clean_candidates(per_sample)
-    if BIG_BOX <= 0:
-        return _models_from(clean, seed)
-    return _models_from(big_entries(clean), seed) or _models_from(clean, seed)
+    if not ENSEMBLE:
+        if BIG_BOX <= 0:
+            found = _models_from(clean, seed)
+        else:
+            found = _models_from(big_entries(clean), seed) or _models_from(clean, seed)
+        return found[0] if found else None
+    best: tuple[dict[str, Look], float] | None = None
+    for threshold in THRESHOLDS:
+        pool = clean if threshold <= 0 else big_entries(clean, threshold)
+        for k in range(int(STARTS)):
+            found = _models_from(pool, seed + k)
+            if found is not None and (best is None or found[1] > best[1]):
+                best = found
+    return best[0] if best else None

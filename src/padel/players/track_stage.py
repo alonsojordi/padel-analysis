@@ -224,6 +224,8 @@ def tuning(overrides: dict[str, float] | None) -> Iterator[None]:
     targets = {
         "BIG_BOX": lookmodel,
         "PAIR_NAMING": lookmodel,
+        "ENSEMBLE": lookmodel,
+        "STARTS": lookmodel,
         "APPEARANCE_WEIGHT_M": identity,
         "LOOK_ACCEPT": identity,
         "ACCEPT": tracklets,

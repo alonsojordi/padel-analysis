@@ -178,3 +178,13 @@ def test_models_learn_from_large_boxes_and_name_by_pair(monkeypatch: pytest.Monk
     assert models is not None
     for n, pid in enumerate(("J1", "J2", "J3", "J4")):
         assert distance(models[pid], look(n)) < 0.1
+
+
+def test_ensemble_finds_the_same_four_players(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lookmodel, "ENSEMBLE", 1.0)
+    monkeypatch.setattr(lookmodel, "STARTS", 3.0)
+    models = build_look_models(match(np.random.default_rng(1)))
+    assert models is not None
+    for n, pid in enumerate(("J1", "J2", "J3", "J4")):
+        assert distance(models[pid], look(n)) < 0.1
+    assert all(distance(m, look(7)) > 0.5 for m in models.values())
