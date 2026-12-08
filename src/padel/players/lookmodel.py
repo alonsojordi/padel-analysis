@@ -21,17 +21,30 @@ MIN_SCORE = 0.6
 ITERATIONS = 25
 
 
-def clean_candidates(per_sample: list[list[Candidate]]) -> list[Candidate]:
+Entry = tuple[int, Candidate]  # (sample index, candidate)
+BIG_BOX = 0.5  # "big" = box height of at least this share of the 90th percentile
+
+
+def clean_candidates(per_sample: list[list[Candidate]]) -> list[Entry]:
     """Confident, isolated candidates inside the court with a colour descriptor."""
-    clean: list[Candidate] = []
-    for cands in per_sample:
+    clean: list[Entry] = []
+    for idx, cands in enumerate(per_sample):
         for c in cands:
             if c.look is None or c.score < MIN_SCORE or not (0 <= c.x <= 10 and 0 <= c.y <= 20):
                 continue
             if any(o is not c and np.hypot(o.x - c.x, o.y - c.y) < ISOLATION_M for o in cands):
                 continue
-            clean.append(c)
+            clean.append((idx, c))
     return clean
+
+
+def big_entries(entries: list[Entry]) -> list[Entry]:
+    """Entries whose box is large (near the camera): their colours are the most reliable."""
+    if not entries:
+        return []
+    heights = np.asarray([c.box[3] - c.box[1] for _, c in entries])
+    limit = BIG_BOX * float(np.percentile(heights, 90))
+    return [e for e, h in zip(entries, heights, strict=True) if h >= limit]
 
 
 def _kmeans(data: np.ndarray, k: int, rng: np.random.Generator) -> np.ndarray:
@@ -54,20 +67,19 @@ def _kmeans(data: np.ndarray, k: int, rng: np.random.Generator) -> np.ndarray:
     return labels
 
 
-def build_look_models(per_sample: list[list[Candidate]], seed: int = 0) -> dict[str, Look] | None:
-    """The colour model of J1-J4, or ``None`` if four moving groups cannot be found."""
-    clean = clean_candidates(per_sample)
-    if len(clean) < MIN_CLEAN:
+def _models_from(entries: list[Entry], seed: int) -> dict[str, Look] | None:
+    """Group the entries by colour and keep the four widest-moving groups."""
+    if len(entries) < MIN_CLEAN:
         return None
-    looks = np.sqrt(np.asarray([c.look for c in clean], dtype=np.float64))  # Hellinger space
+    looks = np.sqrt(np.asarray([c.look for _, c in entries], dtype=np.float64))  # Hellinger
     labels = _kmeans(looks, CLUSTERS, np.random.default_rng(seed))
     groups = []
     for j in range(CLUSTERS):
-        members = [c for c, lab in zip(clean, labels, strict=True) if lab == j]
-        if len(members) < MIN_SHARE * len(clean):
+        members = [e for e, lab in zip(entries, labels, strict=True) if lab == j]
+        if len(members) < MIN_SHARE * len(entries):
             continue
-        xs = np.asarray([m.x for m in members])
-        ys = np.asarray([m.y for m in members])
+        xs = np.asarray([m.x for _, m in members])
+        ys = np.asarray([m.y for _, m in members])
         spread = float(np.hypot(xs.std(), ys.std()))
         if spread < MIN_SPREAD_M:
             continue
@@ -75,13 +87,38 @@ def build_look_models(per_sample: list[list[Candidate]], seed: int = 0) -> dict[
     if len(groups) < len(PLAYER_IDS):
         return None
     groups = sorted(groups, key=lambda g: -g[0])[: len(PLAYER_IDS)]
-    # Name them by where they first appear: near-left, near-right, far-left, far-right.
+    # Name by pair structure. If all four are on court from the start, J1/J2 are the near
+    # pair; if they arrive at different times (side change, late arrivals), the pair that
+    # appears first is J1/J2. Inside a pair, left (smaller x) first.
     firsts = []
     for _, members in groups:
         head = members[: max(len(members) // 10, 5)]
-        firsts.append((float(np.mean([m.x for m in head])), float(np.mean([m.y for m in head]))))
-    order = sorted(range(len(groups)), key=lambda i: (firsts[i][1] >= 10, firsts[i][0]))
+        firsts.append(
+            (
+                float(np.mean([i for i, _ in head])),
+                float(np.mean([m.x for _, m in head])),
+                float(np.mean([m.y for _, m in head])),
+            )
+        )
+    span = max(f[0] for f in firsts) - min(f[0] for f in firsts)
+    if span < 0.05 * (max(i for i, _ in entries) + 1):
+        order = sorted(range(len(groups)), key=lambda i: (firsts[i][2] >= 10, firsts[i][1]))
+    else:
+        by_time = sorted(range(len(groups)), key=lambda i: firsts[i][0])
+        order = sorted(by_time[:2], key=lambda i: firsts[i][1]) + sorted(
+            by_time[2:], key=lambda i: firsts[i][1]
+        )
     models: dict[str, Look] = {}
     for pid, i in zip(PLAYER_IDS, order, strict=True):
-        models[pid] = mean_look([m.look for m in groups[i][1] if m.look is not None])
+        models[pid] = mean_look([m.look for _, m in groups[i][1] if m.look is not None])
     return models
+
+
+def build_look_models(per_sample: list[list[Candidate]], seed: int = 0) -> dict[str, Look] | None:
+    """The colour model of J1-J4, or ``None`` if four moving groups cannot be found.
+
+    Large (near) boxes are tried first because their colours are cleaner; if they do not
+    reveal four moving groups, all clean detections are used.
+    """
+    clean = clean_candidates(per_sample)
+    return _models_from(big_entries(clean), seed) or _models_from(clean, seed)
