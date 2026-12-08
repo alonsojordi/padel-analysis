@@ -32,6 +32,7 @@ Documentación (léela cuando la tarea lo requiera; no la cargues entera por def
 - Commits convencionales en castellano (`feat: añade calibración de pista`).
 - Cada cambio de lógica lleva tests con datos sintéticos (trayectorias, homografías). Nunca tests que dependan de los vídeos reales; esos van en `padel eval`.
 - Mide antes de optimizar: cualquier cambio en detección o tracking se acompaña de tiempos (`padel bench`) y precisión (`padel eval`).
+- **Banco de regresión:** antes de proponer cualquier cambio en detección, seguimiento, identidades o puntos, ejecuta `uv run padel regresion --procesar` en el portátil. Si algún partido empeora (identidades -2 puntos, puntos -1), no se fusiona. Las referencias están en las carpetas de trabajo, fuera del repo.
 - Si una decisión de arquitectura cambia, crea un ADR en `docs/decisiones/`.
 - Al terminar una iteración, actualiza `docs/06-resultados-v0.md` con números reales.
 - Si algo es ambiguo, pregunta antes de inventar.

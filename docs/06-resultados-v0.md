@@ -1,6 +1,6 @@
 # Resultados v0
 
-Se rellena con números reales al cerrar cada iteración. Indicar siempre vídeo, montaje de cámara (bajo / elevado), configuración y fecha.
+Se rellena con números reales al cerrar cada iteración. Indicar siempre vídeo, montaje de cámara (altura), configuración y fecha.
 
 ## Rendimiento (portátil, CPU)
 | Vídeo | Duración | Montaje | Etapa | Tiempo | ms/fotograma |
@@ -107,7 +107,7 @@ En vez de medir recorridos, se usó una referencia pintada: la línea de saque c
 
 ## Resumen de cierre de la v0 (8 dic 2026)
 
-Cámara baja (~1 m, detrás del cristal), 3 partidos de 12-26 min, portátil sin GPU. No hay partido con cámara elevada: la comparación queda pendiente.
+Cámara baja (~1 m, detrás del cristal), 3 partidos de 12-26 min, portátil sin GPU. (La cámara elevada se descartó: ADR 0008.)
 
 | Etapa | Tiempo en el portátil (por minuto de vídeo) | Resultado |
 |---|---|---|
@@ -129,9 +129,8 @@ Un partido de 25 min tarda en total ≈ 2,5 horas de proceso en el portátil, ca
 - Los límites exactos de cada punto (±3-8 s en 4 de 10) y los saques fallados, que cuentan como punto.
 - La identidad si dos compañeros visten igual (64-96 % con permutación; ahora hay aviso).
 - Velocidad punta y sprints (probablemente inflados) y la pareja lejana.
-- Comparación con cámara elevada (sin partido grabado).
 
-**Siguiente paso recomendado**: grabar un partido con cámara elevada (3-4 m) según `03-guia-grabacion.md` y repetir el proceso: es el cambio más barato que puede arreglar la pareja lejana, la bola y los saques. Después, según los números, ajustar un modelo de bola con tus vídeos (marcar unas cientos de bolas; entrenar en CPU es lento, hay que valorar un alquiler de GPU puntual) o confirmar la licencia de un modelo ya entrenado. Propuesta de producto en el ADR 0005.
+**Siguiente paso recomendado** (actualizado el 8 dic: la cámara elevada se descartó, ADR 0008): con el montaje bajo de referencia, ajustar un modelo de bola con tus vídeos (marcar unas cientos de bolas; entrenar en CPU es lento, hay que valorar un alquiler de GPU puntual) o confirmar la licencia de un modelo ya entrenado. Propuesta de producto en el ADR 0005.
 
 #### Iteración 7 (8 dic 2026): modelo entrenado TrackNetV3
 TrackNetV3 (MIT, código y pesos; ver `THIRD_PARTY.md`) exportado a ONNX (`scripts/export_tracknet.py`) y ejecutado en CPU con onnxruntime desde `padel bola --metodo tracknet`. Mismos 3 tramos de 30 s. Tarda ≈ 5 min por cada 30 s de vídeo (unas 10 veces más lento que el tiempo real).
@@ -175,3 +174,15 @@ la mitad lejana: 87,0 % en 720p y 87,0 % en 1080p con un mosaico (≈ 210 ms), y
 dos mosaicos (≈ 420 ms, solo para esa mitad). Más resolución sola no ayuda, porque el detector
 reduce la imagen a su tamaño de entrada; con dos mosaicos gana 2,7 puntos pero casi duplica el
 tiempo de detección. No se adopta.
+
+## Banco de regresión (8 dic 2026)
+`padel regresion` mide cada partido de referencia y lo compara con la última referencia guardada. Identidades: 24 fotogramas por partido con la persona de cada caja anotada por la ropa (≈80 cajas; las dudosas, vacías); se cuenta cada persona contra una única etiqueta durante todo el partido. Puntos: `points_truth.csv` con los puntos que Jordi confirmó o corrigió (1158: 9, 1209: 7; 1140 y 1210 sin hoja). Distancias: sin verdad real, solo cambios (>5 % avisa).
+
+| Partido | Identidades | Puntos acertados (±2 s) | Distancias por jugador (m) |
+|---|---|---|---|
+| 2026-12-06_1158 | 98 % | 5 de 9 | 695, 799, 836, 874 |
+| 2026-12-06_1140 | 75 % | sin hoja | 824, 973, 1157, 1331 |
+| 2026-12-06_1210 | 84 % | sin hoja | 1316, 1643, 1705, 2068 |
+| 2026-12-08_1209 (cámara 1,7 m) | 70 % | 0 de 7 | 643, 744, 860, 1037 |
+
+Repetir el seguimiento (`--procesar`) da exactamente las mismas cifras. Regla: un cambio se bloquea si las identidades bajan más de 2 puntos o los puntos más de 1 en cualquier partido.

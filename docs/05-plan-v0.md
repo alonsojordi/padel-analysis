@@ -56,10 +56,9 @@ Hecho cuando: el informe se abre sin conexión y los clips cuadran con los punto
 Hecho cuando: hay números para decidir si hace falta ajuste fino o cambiar de cámara.
 
 ## Iteración 8 — Cierre de la v0
-- **T-70** `docs/06-resultados-v0.md` completo: tiempos, precisión, qué funciona y qué no con la cámara baja frente a la elevada.
+- **T-70** `docs/06-resultados-v0.md` completo: tiempos, precisión, qué funciona y qué no con la cámara baja.
 - **T-71** Propuesta de siguiente paso: ajuste fino (y dónde entrenar sin GPU), ADR 0005 de stack de la v1.
 
 ## Tareas del autor
-- Grabar al menos un partido con la cámara elevada (3-4 m) siguiendo `03-guia-grabacion.md`.
 - Rellenar `ground_truth/points.csv` de cada vídeo de prueba (inicio, fin y pareja que gana cada punto).
 - Responder a `padel eval --sample` (identidades en 20 momentos por vídeo).
