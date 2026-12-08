@@ -7,6 +7,7 @@ a microsecond per call, so it is always on.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -21,10 +22,12 @@ class Timings:
     def __init__(self) -> None:
         self.seconds: dict[str, float] = {}
         self.calls: dict[str, int] = {}
+        self._lock = threading.Lock()  # two tiles may be measured at the same time
 
     def add(self, part: str, seconds: float, calls: int = 1) -> None:
-        self.seconds[part] = self.seconds.get(part, 0.0) + seconds
-        self.calls[part] = self.calls.get(part, 0) + calls
+        with self._lock:
+            self.seconds[part] = self.seconds.get(part, 0.0) + seconds
+            self.calls[part] = self.calls.get(part, 0) + calls
 
     @contextmanager
     def measure(self, part: str) -> Iterator[None]:

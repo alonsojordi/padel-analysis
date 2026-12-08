@@ -365,7 +365,7 @@ def process(
     from padel.players.debug_video import write_debug_video
     from padel.players.detect_stage import DetectSettings, run_detect
     from padel.players.track_stage import run_track
-    from padel.vision.detector import open_detector
+    from padel.vision.detector import backend_name, open_detector
 
     settings = _settings_or_exit(config)
     match_dir = settings.paths.work_dir / match
@@ -405,10 +405,11 @@ def process(
             typer.echo("Sin sonido: analizo el vídeo entero.")
         else:
             typer.echo(f"Analizo solo el juego: {covered(windows, video.duration):.0%} del vídeo.")
+    with timings.measure("abrir_detector"):
+        detector = open_detector(model_file, "rfdetr", proc.threads, proc.detector_backend)
+    detector.timings = timings
     detect_settings = DetectSettings(
-        detector=f"rfdetr-nano/{proc.detector_backend}"
-        if proc.detector_backend != "cpu"
-        else "rfdetr-nano",
+        detector="rfdetr-nano",
         tiled=True,
         player_fps=proc.player_fps,
         chunk_seconds=proc.chunk_seconds,
@@ -416,9 +417,6 @@ def process(
         proxy_digest=video.digest(),
         windows=windows_digest(windows) if windows is not None else "",
     )
-    with timings.measure("abrir_detector"):
-        detector = open_detector(model_file, "rfdetr", proc.threads, proc.detector_backend)
-    detector.timings = timings
     with progress_bar("Buscando jugadores") as report:
         computed = run_detect(
             match_dir,
@@ -442,7 +440,7 @@ def process(
             "cpu": platform.processor(),
             "nucleos_logicos": os.cpu_count(),
             "fps": proc.player_fps,
-            "motor": proc.detector_backend,
+            "motor": backend_name(detector),
             "lectura": type(video).__name__,
             "solo_juego": windows is not None,
             "fraccion_analizada": round(covered(windows, video.duration), 3)

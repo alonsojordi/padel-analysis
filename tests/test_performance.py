@@ -15,7 +15,7 @@ from padel.core.timing import Timings, maybe
 from padel.points.windows import covered, play_windows, windows_digest
 from padel.video.frames import OriginalVideo, analysis_size, clip_filter, pipe_filter
 from padel.video.probe import VideoMeta, probe
-from padel.vision.detector import providers_for
+from padel.vision.detector import Detection, HybridDetector, backend_name, detect_tiled
 
 
 def meta(hdr: bool, width: int = 1920, height: int = 1080, rotation: int = 0) -> VideoMeta:
@@ -79,11 +79,27 @@ def test_analysis_size_matches_the_old_copy() -> None:
     assert analysis_size(meta(False, 1920, 1080, rotation=90)) == (404, 720)  # width kept even
 
 
-def test_backends() -> None:
-    assert providers_for("cpu") == ["CPUExecutionProvider"]
-    gpu = providers_for("openvino-gpu")
-    assert gpu[0] == ("OpenVINOExecutionProvider", {"device_type": "GPU"})
-    assert gpu[-1] == "CPUExecutionProvider"
+class _Fixed:
+    """Finds one person in the middle of whatever it is given; records the crop widths."""
+
+    def __init__(self) -> None:
+        self.widths: list[int] = []
+
+    def detect(self, frame: np.ndarray) -> list[Detection]:  # type: ignore[type-arg]
+        self.widths.append(frame.shape[1])
+        h, w = frame.shape[:2]
+        return [Detection(x1=w / 2 - 5, y1=h / 2 - 20, x2=w / 2 + 5, y2=h / 2, score=0.9)]
+
+
+def test_hybrid_sends_the_first_tile_to_the_graphics() -> None:
+    graphics, cpu = _Fixed(), _Fixed()
+    hybrid = HybridDetector(graphics, cpu)
+    frame = np.zeros((100, 400, 3), dtype=np.uint8)
+    found = detect_tiled(hybrid, frame, (0, 0, 400, 100))
+    assert len(graphics.widths) == 1 and len(cpu.widths) == 1
+    plain = detect_tiled(_Fixed(), frame, (0, 0, 400, 100))
+    assert sorted(d.x1 for d in found) == sorted(d.x1 for d in plain)
+    assert backend_name(hybrid) == "grafica+cpu" and backend_name(cpu) == "cpu"
 
 
 needs_ffmpeg = pytest.mark.skipif(
@@ -121,3 +137,11 @@ def test_smoothing_window_is_in_seconds() -> None:
     assert (odd_window(WINDOW_NEAR_S, 0.1), odd_window(WINDOW_FAR_S, 0.1)) == (5, 9)  # as in v0
     assert (odd_window(WINDOW_NEAR_S, 0.2), odd_window(WINDOW_FAR_S, 0.2)) == (3, 5)
     assert odd_window(0.1, 1.0) == 1
+
+
+def test_no_openvino_tool_that_can_send_usage_data() -> None:
+    """Only OpenVINO's runtime is used; its conversion tools (the telemetry part) never are."""
+    src = Path(__file__).resolve().parents[1] / "src"
+    text = "\n".join(p.read_text(encoding="utf-8") for p in src.rglob("*.py"))
+    for banned in ("openvino.tools", "convert_model", "openvino_telemetry"):
+        assert banned not in text

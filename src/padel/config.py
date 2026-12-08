@@ -40,8 +40,8 @@ class ProcessingConfig(_Section):
     threads: int = Field(default=0, ge=0, le=256)
     # T-82: analyse only the play found in the audio (warm-up, breaks and long pauses skipped)
     only_play: bool = True
-    # T-84: how the detector runs (cpu, openvino-cpu, openvino-gpu)
-    detector_backend: Literal["cpu", "openvino-cpu", "openvino-gpu"] = "cpu"
+    # T-84: auto = integrated Intel graphics + CPU when available, else CPU; or cpu / hybrid
+    detector_backend: Literal["auto", "cpu", "hybrid"] = "auto"
 
 
 class BallConfig(_Section):
