@@ -740,7 +740,7 @@ def regression_cmd(
         if info is None:
             typer.echo("Procesa antes el partido: padel process", err=True)
             raise typer.Exit(code=1)
-        path = export_truth(work / truth, work / truth / info.proxy.file, info.proxy.fps)
+        path = export_truth(work / truth, _video_or_exit(settings, work / truth, info))
         typer.echo(f"Escribe en la columna «person» quién es cada caja (mira las imágenes): {path}")
         return
     names = matches or sorted(
@@ -761,6 +761,8 @@ def regression_cmd(
             continue
         snapshots[name] = snap
         ident = f"{snap.identity_rate:.0%}" if snap.identity_rate is not None else "sin hoja"
+        if snap.identity_skipped:
+            ident += f" ({snap.identity_skipped} fotos fuera del juego analizado, no cuentan)"
         points = (
             f"{snap.points_matched}/{snap.points_reference}"
             if snap.points_reference is not None
