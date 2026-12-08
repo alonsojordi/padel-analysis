@@ -13,9 +13,8 @@ La v0 es una línea de comandos que funciona en un portátil Windows sin GPU, co
 - **Aceleración opcional**: si hay GPU, usar el mismo ONNX; el rendimiento actual en CPU sirve como mínimo.
 
 ## Pendiente antes de decidir
-1. Grabar un partido con cámara elevada y repetir la medición.
-2. Decidir el camino de la bola: modelo ya entrenado (licencia por confirmar), ajuste con vídeos propios, o prescindir de ella.
-3. Elegir marco de interfaz tras comprobar licencias.
+1. Decidir el camino de la bola: modelo ya entrenado (licencia por confirmar), ajuste con vídeos propios, o prescindir de ella.
+2. Elegir marco de interfaz tras comprobar licencias.
 
 ## Consecuencias
 Mantener la app local protege la privacidad (requisito no negociable), pero el tiempo de proceso depende del portátil del usuario; es el principal coste frente a una solución en la nube, descartada por privacidad.
