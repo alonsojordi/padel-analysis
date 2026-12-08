@@ -1,6 +1,6 @@
 # 0003 — Calibración de pista semiautomática con modelo de cámara
 
-Fecha: 6 dic 2026 · Estado: aceptada (a revisar con un montaje elevado)
+Fecha: 6 dic 2026 · Estado: aceptada (el montaje bajo es el de referencia, ADR 0008)
 
 ## Contexto
 Con el móvil a ~1 m de altura detrás del cristal, la línea de saque lejana y las líneas
@@ -30,5 +30,3 @@ resolver con ellas.
 - Con simulaciones: clics con 2 px de error dan un error de posición de 0,1-0,3 m en la mitad
   cercana. Con la cámara tan baja, la mitad lejana queda muy comprimida: 1 px en el fondo lejano
   son 0,2-0,4 m de profundidad. Documentado en `03-guia-grabacion.md`.
-- Con una cámara elevada (3-4 m) la detección automática debería funcionar mejor: repetir la
-  prueba cuando haya un vídeo así.
