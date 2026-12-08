@@ -559,6 +559,7 @@ def ball_cmd(
     desde: Annotated[float, typer.Option(help="Segundo donde empieza el tramo.")] = 0.0,
     segundos: Annotated[float, typer.Option(help="Duración del tramo.")] = 30.0,
     etiqueta: Annotated[str, typer.Option(help="Nombre del tramo.")] = "tramo1",
+    metodo: Annotated[str, typer.Option(help="clasico o tracknet.")] = "clasico",
     config: ConfigOption = None,
 ) -> None:
     """Experimento (iteración 7): sigue la bola en un tramo y prepara imágenes para comprobarlo."""

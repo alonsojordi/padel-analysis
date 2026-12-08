@@ -57,3 +57,35 @@ def test_tracker_follows_a_ball_and_bridges_a_gap() -> None:
 def test_link_ignores_isolated_noise() -> None:
     per_frame = [[Candidate(10.0 + 90 * (i % 2), 10.0, 20.0)] for i in range(20)]
     assert link(per_frame) == []
+
+
+def test_tracknet_locate_and_tracker_with_stub_session(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import json
+
+    from padel.ball.tracknet import TrackNetBallTracker, locate
+
+    heat = np.zeros((288, 512), np.float32)
+    heat[100:108, 200:208] = 0.9
+    cx, cy = locate(heat, (2.5, 2.5)) or (0.0, 0.0)
+    assert abs(cx - 204 * 2.5) < 3 and abs(cy - 104 * 2.5) < 3
+    assert locate(np.zeros((288, 512), np.float32), (1.0, 1.0)) is None
+
+    model = tmp_path / "m.onnx"
+    model.write_bytes(b"x")
+    model.with_suffix(".json").write_text(
+        json.dumps({"seq_len": 4, "bg_mode": "concat", "width": 512, "height": 288}),
+        encoding="utf-8",
+    )
+
+    class Stub:
+        def run(self, _out, feed):  # type: ignore[no-untyped-def]
+            x = feed["frames"]
+            assert x.shape == (1, 15, 288, 512)  # (4 frames + background) x 3 channels
+            heat = np.zeros((1, 4, 288, 512), np.float32)
+            heat[0, 1, 50:56, 60:66] = 1.0
+            return [heat]
+
+    frames = [np.zeros((720, 1280, 3), np.uint8) for _ in range(6)]
+    obs = TrackNetBallTracker(model, session=Stub()).track(frames)
+    assert [o.frame for o in obs] == [1, 5]
+    assert abs(obs[0].x - 63 * 2.5) < 3
