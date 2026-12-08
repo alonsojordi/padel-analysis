@@ -88,3 +88,16 @@ Límites conocidos: algunos puntos salen muy largos (de 46 a 59 s) porque varios
 - **Cajas cortadas**: la imagen revisada era del experimento «recorte» de la iteración 2 (descartado). El detector real usa mosaicos de altura completa; no afecta a pies, tracks ni métricas.
 - **Calibración**: con 4 clics más sobre el borde del césped de los laterales, la cámara apenas cambia (focal 818,8 → 819,2 px; pose igual en el partido 1140), así que la línea de pista ya encajaba con el borde del césped en los 3 partidos. Las posiciones de los jugadores caen dentro de la pista (percentil 0,5-99,5 de x entre 0,4 y 9,2 m). Queda un sesgo posible de ~0,4 m en el centro (mediana de x en 4,5 m).
 - **Identidad con ropa igual simulada**: ver ADR 0006. Con ropa igual el acuerdo baja a 64-96 % (permutando nombres). Alternativas por continuidad descartadas. Ahora hay aviso cuando los compañeros visten parecido.
+
+### Iteración 7 — bola, línea base clásica (8 dic 2026)
+Experimento (T-60/T-61): diferencia de tres fotogramas para hallar manchas pequeñas que se mueven y filtro de Kalman para enlazarlas (`padel bola`, comando oculto). Probado en 3 tramos de 30 s (1800 fotogramas a 60 fps) de puntos largos, uno por partido, en el portátil.
+
+| Tramo | Fotogramas con «bola» según el programa | Mitad cercana | Mitad lejana |
+|---|---|---|---|
+| 1158 | 65 % | 146/312 | 1022/1366 |
+| 1140 | 67 % | 94/216 | 1110/1475 |
+| 1210 | 63 % | 40/114 | 1101/1568 |
+
+**Comprobación a mano (22 fotogramas del tramo 1158):** la bola era visible en 20. De las 16 imágenes con círculo, solo **1 (6 %)** estaba sobre la bola; el resto eran brazos, piernas o ropa de los jugadores. En las 6 imágenes sin círculo, la bola se veía en 4: la línea base ni encuentra la bola ni distingue lo que mueve el cuerpo de un jugador. El 65 % de la tabla es, por tanto, casi todo falsos positivos.
+
+**Conclusión:** con la cámara baja (~1 m) la bola mide pocos píxeles y se confunde con los jugadores; el movimiento solo no basta. Para seguirla hace falta un modelo entrenado. TrackNetV3 declara licencia MIT en su repositorio oficial, pero no se pudo confirmar el archivo de licencia ni la de los datos de entrenamiento (bádminton), así que no se ha descargado. Pendiente: confirmar licencia, medir en los mismos 22 fotogramas y valorar ajuste fino o cámara más alta.
