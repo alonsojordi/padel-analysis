@@ -50,15 +50,16 @@ def test_timings_accumulate_and_save(tmp_path: Path) -> None:
 
 
 def test_play_windows_skip_long_silences() -> None:
-    rally1 = np.arange(100.0, 130.0, 2.0)
-    rally2 = np.arange(140.0, 160.0, 2.0)  # 10 s pause: same stretch
-    after_break = np.arange(300.0, 320.0, 2.0)  # 140 s break: skipped
-    stray = np.array([500.0])  # a single sound is not play
-    hits = np.concatenate((after_break, rally1, stray, rally2))
-    windows = play_windows(hits, duration=600.0)
-    assert windows == [(90.0, 168.0), (290.0, 328.0)]
-    assert covered(windows, 600.0) == pytest.approx((78 + 38) / 600)
-    assert play_windows(np.array([1.0, 2.0, 3.0]), duration=8.0) == [(0.0, 8.0)]
+    rally1 = np.arange(100.0, 110.0, 1.0)
+    rally2 = np.arange(130.0, 140.0, 1.5)  # 20 s later: same stretch
+    after_break = np.arange(300.0, 312.0, 1.0)  # 160 s later: a break, skipped
+    stray = np.array([500.0, 502.0])  # two sounds are not a rally
+    noise = np.arange(550.0, 650.0, 2.0)  # 100 s of steady sounds: not a rally either
+    hits = np.concatenate((after_break, rally1, stray, rally2, noise))
+    windows = play_windows(hits, duration=700.0)
+    assert windows == [(90.0, 149.0), (290.0, 321.0)]
+    assert covered(windows, 700.0) == pytest.approx((59 + 31) / 700)
+    assert play_windows(np.arange(1.0, 6.0), duration=8.0) == [(0.0, 8.0)]
     assert play_windows(np.zeros(0), 100.0) == []
     assert windows_digest(windows) != windows_digest(windows[:1])
 
