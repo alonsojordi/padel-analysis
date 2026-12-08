@@ -7,6 +7,7 @@ self-contained: images are embedded, there is no network access and no external 
 from __future__ import annotations
 
 import base64
+import json
 from html import escape
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from padel.report.insights import PlayerNotes, key_points, pair_notes, player_no
 from padel.video.clips import CLIPS_DIR, clip_name
 
 REPORT_FILE = "report.html"
+NAMES_FILE = "player_names.json"  # optional, in the match folder only: {"J1": "Name", ...}
 HEATMAP_DIR = "heatmaps"
 KMH = 3.6
 
@@ -62,6 +64,20 @@ b.classList.toggle('on',b.dataset.k===kind)})}
 """
 
 
+def load_names(match_dir: Path) -> dict[str, str]:
+    """Optional display names per player id. Missing or unreadable file means no names."""
+    path = match_dir / NAMES_FILE
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): str(v).strip() for k, v in data.items() if str(v).strip()}
+
+
 def _clock(seconds: float) -> str:
     m, s = divmod(round(seconds), 60)
     return f"{m}:{s:02d}"
@@ -97,10 +113,13 @@ def _notes(n: PlayerNotes) -> str:
     return out
 
 
-def _player_card(match_dir: Path, p: PlayerMetrics, group: list[PlayerMetrics]) -> str:
+def _player_card(
+    match_dir: Path, p: PlayerMetrics, group: list[PlayerMetrics], names: dict[str, str]
+) -> str:
     note = '<p class="note">Mitad lejana: menos precisa.</p>' if p.far_half else ""
     return (
-        f'<div class="card"><h3>{escape(p.player_id)}</h3>{_maps(match_dir, p.player_id)}'
+        f'<div class="card"><h3>{escape(names.get(p.player_id, p.player_id))}</h3>'
+        f"{_maps(match_dir, p.player_id)}"
         f"<dl><dt>Distancia</dt><dd>{p.distance_m:.0f} m</dd>"
         f"<dt>Tiempo de juego</dt><dd>{p.seconds / 60:.1f} min</dd>"
         f"<dt>Velocidad media</dt><dd>{p.mean_speed_mps * KMH:.1f} km/h</dd>"
@@ -113,11 +132,11 @@ def _player_card(match_dir: Path, p: PlayerMetrics, group: list[PlayerMetrics]) 
     )
 
 
-def _pair_card(match_dir: Path, q: PairMetrics) -> str:
+def _pair_card(match_dir: Path, q: PairMetrics, names: dict[str, str]) -> str:
     a, b = q.players
     note = '<p class="note">Mitad lejana: menos precisa.</p>' if q.far_half else ""
     return (
-        f'<div class="card"><h3>Pareja {escape(a)} y {escape(b)}</h3>'
+        f'<div class="card"><h3>Pareja {escape(names.get(a, a))} y {escape(names.get(b, b))}</h3>'
         f"{_maps(match_dir, f'{a}-{b}')}"
         f"<dl><dt>Distancia entre ellos</dt><dd>{q.mean_distance_m:.1f} m</dd>"
         f"<dt>Juntos en paralelo</dt><dd>{q.parallel_pct:.0f} %</dd></dl>{note}"
@@ -159,14 +178,15 @@ def render_report(
         ("Tiempo de juego", f"{max((p.seconds for p in metrics.players), default=0) / 60:.0f} min")
     )
     tiles_html = "".join(f'<div class="tile"><b>{v}</b>{escape(k)}</div>' for k, v in tiles)
-    keys = key_points(metrics, points)
+    names = load_names(match_dir)
+    keys = key_points(metrics, points, lambda pid: names.get(pid, pid))
     keys_html = (
         "<h3>Lo más destacado</h3><ul>" + "".join(f"<li>{escape(k)}</li>" for k in keys) + "</ul>"
         if keys
         else ""
     )
-    pairs = "".join(_pair_card(match_dir, q) for q in metrics.pairs)
-    players = "".join(_player_card(match_dir, p, metrics.players) for p in metrics.players)
+    pairs = "".join(_pair_card(match_dir, q, names) for q in metrics.pairs)
+    players = "".join(_player_card(match_dir, p, metrics.players, names) for p in metrics.players)
     pairs_section = f'<h2>Por pareja</h2><div class="grid">{pairs}</div>' if pairs else ""
     return f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
