@@ -132,3 +132,18 @@ Un partido de 25 min tarda en total ≈ 2,5 horas de proceso en el portátil, ca
 - Comparación con cámara elevada (sin partido grabado).
 
 **Siguiente paso recomendado**: grabar un partido con cámara elevada (3-4 m) según `03-guia-grabacion.md` y repetir el proceso: es el cambio más barato que puede arreglar la pareja lejana, la bola y los saques. Después, según los números, ajustar un modelo de bola con tus vídeos (marcar unas cientos de bolas; entrenar en CPU es lento, hay que valorar un alquiler de GPU puntual) o confirmar la licencia de un modelo ya entrenado. Propuesta de producto en el ADR 0005.
+
+#### Iteración 7 (8 dic 2026): modelo entrenado TrackNetV3
+TrackNetV3 (MIT, código y pesos; ver `THIRD_PARTY.md`) exportado a ONNX (`scripts/export_tracknet.py`) y ejecutado en CPU con onnxruntime desde `padel bola --metodo tracknet`. Mismos 3 tramos de 30 s. Tarda ≈ 5 min por cada 30 s de vídeo (unas 10 veces más lento que el tiempo real).
+
+| Tramo | Fotogramas con bola según el programa | Mitad cercana | Mitad lejana |
+|---|---|---|---|
+| 1158 | 47 % | 2 | 852 |
+| 1140 | 30 % | 16 | 516 |
+| 1210 | 35 % | 17 | 609 |
+
+(Aquí «cerca» y «lejos» son recuentos de detecciones, no tasas.)
+
+Comprobación a mano (22 fotogramas del tramo 1158, mismos criterios que la línea base): de 16 círculos, **9 estaban sobre la bola (56 %)**; la bola en juego se veía en 19 imágenes y el modelo la marcó bien en 9 (**47 % de las veces que se veía**). Línea base clásica: 1 de 16 círculos (6 %). El modelo apenas detecta la bola en la mitad cercana (2-17 fotogramas de 1 800), donde se ve más grande pero borrosa y cruzada por los jugadores.
+
+Lectura: el modelo entrenado en bádminton ya es útil (de 6 % a 56 % de precisión) sin ajustar nada, pero no es fiable ni cubre la pareja cercana. Mejoras por probar: filtrar por trayectoria continua (descartar saltos imposibles), el segundo modelo de TrackNetV3 que rellena huecos, y ajuste fino con bolas marcadas de estos vídeos. La muestra es de 22 fotogramas de un solo tramo: orientativa.

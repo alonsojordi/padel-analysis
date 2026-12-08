@@ -61,6 +61,8 @@ Ver el registro en `src/padel/models/registry.py`. Cada peso se añade aquí tam
 |---|---|---|---|---|---|
 | yolox-s (ONNX) | 0.1.1rc0 | Apache-2.0 (repositorio; la página no indica otra licencia para los pesos) | https://github.com/Megvii-BaseDetection/YOLOX | Candidato de detector (banco T-04) | 6 dic 2026 |
 | yolox-tiny (ONNX) | 0.1.1rc0 | Apache-2.0 (ídem) | https://github.com/Megvii-BaseDetection/YOLOX | Candidato de detector (banco T-04) | 6 dic 2026 |
+| TrackNetV3 (código y pesos `TrackNet_best.pt`, exportado a ONNX) | 2024 (rama principal) | MIT; el archivo LICENSE incluye expresamente los «pretrained model checkpoints» (comprobado el 8 dic 2026). La licencia del conjunto de datos de entrenamiento (bádminton) no se indica en el repositorio | https://github.com/qaz812345/TrackNetV3 | Seguimiento de la bola (iteración 7); se exporta una vez con `scripts/export_tracknet.py` y se ejecuta con onnxruntime | 8 dic 2026 |
+| PyTorch (solo para exportar, entorno aparte) | última | BSD-3-Clause | https://github.com/pytorch/pytorch | Exportar TrackNetV3 a ONNX; no se instala en el proyecto ni se distribuye | 8 dic 2026 |
 
 ## Datos
 | Dataset | Licencia | Atribución requerida |
