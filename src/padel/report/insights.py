@@ -7,6 +7,7 @@ inflated for now.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from padel.metrics.physical import MatchMetrics, PairMetrics, PlayerMetrics
@@ -58,7 +59,11 @@ def pair_notes(q: PairMetrics) -> PlayerNotes:
     return PlayerNotes(good, bad)
 
 
-def key_points(m: MatchMetrics, points: list[Point] | None) -> list[str]:
+def key_points(
+    m: MatchMetrics,
+    points: list[Point] | None,
+    label: Callable[[str], str] = str,
+) -> list[str]:
     """Up to three short headlines for the match."""
     lines: list[str] = []
     if points:
@@ -70,10 +75,10 @@ def key_points(m: MatchMetrics, points: list[Point] | None) -> list[str]:
         )
     if len(m.players) >= MIN_PLAYERS:
         top = max(m.players, key=lambda x: x.distance_m)
-        lines.append(f"{top.player_id} es quien más ha corrido: {top.distance_m:.0f} m.")
+        lines.append(f"{label(top.player_id)} es quien más ha corrido: {top.distance_m:.0f} m.")
     for q in m.pairs:
         lines.append(
-            f"Pareja {q.players[0]}-{q.players[1]}: juntos en paralelo el {q.parallel_pct:.0f} % "
-            "del tiempo."
+            f"Pareja {label(q.players[0])} y {label(q.players[1])}: juntos en paralelo el "
+            f"{q.parallel_pct:.0f} % del tiempo."
         )
     return lines[:3]

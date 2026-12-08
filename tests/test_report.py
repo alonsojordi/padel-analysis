@@ -43,3 +43,12 @@ def test_report_links_only_existing_clips(tmp_path: Path) -> None:
     html = render_report("x", MatchMetrics(players=[], pairs=[]), points, tmp_path)
     assert 'href="clips/punto-01.mp4"' in html
     assert "punto-02.mp4" not in html
+
+
+def test_report_uses_names_only_when_file_exists(tmp_path: Path) -> None:
+    metrics = MatchMetrics(players=[_player("J1")], pairs=[])
+    assert "Ana" not in render_report("x", metrics, None, tmp_path)
+    (tmp_path / "player_names.json").write_text('{"J1": "Ana"}', encoding="utf-8")
+    assert "<h3>Ana</h3>" in render_report("x", metrics, None, tmp_path)
+    (tmp_path / "player_names.json").write_text("no es json", encoding="utf-8")
+    assert "<h3>J1</h3>" in render_report("x", metrics, None, tmp_path)
