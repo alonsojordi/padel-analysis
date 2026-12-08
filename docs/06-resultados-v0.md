@@ -101,3 +101,34 @@ Experimento (T-60/T-61): diferencia de tres fotogramas para hallar manchas peque
 **Comprobación a mano (22 fotogramas del tramo 1158):** la bola era visible en 20. De las 16 imágenes con círculo, solo **1 (6 %)** estaba sobre la bola; el resto eran brazos, piernas o ropa de los jugadores. En las 6 imágenes sin círculo, la bola se veía en 4: la línea base ni encuentra la bola ni distingue lo que mueve el cuerpo de un jugador. El 65 % de la tabla es, por tanto, casi todo falsos positivos.
 
 **Conclusión:** con la cámara baja (~1 m) la bola mide pocos píxeles y se confunde con los jugadores; el movimiento solo no basta. Para seguirla hace falta un modelo entrenado. TrackNetV3 declara licencia MIT en su repositorio oficial, pero no se pudo confirmar el archivo de licencia ni la de los datos de entrenamiento (bádminton), así que no se ha descargado. Pendiente: confirmar licencia, medir en los mismos 22 fotogramas y valorar ajuste fino o cámara más alta.
+
+### Comprobación de posiciones contra la línea de saque (8 dic 2026)
+En vez de medir recorridos, se usó una referencia pintada: la línea de saque cercana (y = 3,05 m). `scripts/check_service_line.py` toma momentos en que un jugador cercano figura a ±0,25 m de esa línea y dibuja la línea y su posición seguida sobre el fotograma. En 9 de 9 imágenes revisadas (3 partidos) los pies del jugador estaban sobre la línea o a menos de un pie de ella (~0,3 m), y la cruz cae entre los dos pies. Conclusión: **en la pareja cercana el error de posición en profundidad es del orden de 0,3 m** (menos de 15 % en cualquier recorrido de más de 2 m). No se ha medido la pareja lejana (1 px = 0,2-0,4 m allí, error esperado mayor) ni la velocidad punta, que sigue sin verificar.
+
+## Resumen de cierre de la v0 (8 dic 2026)
+
+Cámara baja (~1 m, detrás del cristal), 3 partidos de 12-26 min, portátil sin GPU. No hay partido con cámara elevada: la comparación queda pendiente.
+
+| Etapa | Tiempo en el portátil (por minuto de vídeo) | Resultado |
+|---|---|---|
+| Importar (copia 720p SDR) | ≈ 1,0-1,4 min | una vez por vídeo |
+| Calibrar | 4 clics + unos segundos | línea dentro de ~5 px, 3 de 3 |
+| Detectar jugadores | ≈ 4,4 min | 4 jugadores en cada fotograma de juego (faltan los cercanos en 22-25 % de fotos sueltas, se recuperan al seguirlos) |
+| Identidades J1-J4 | segundos | 97 %, 93 % y 100 % |
+| Posiciones, métricas, mapas | segundos | posición cercana ≈ 0,3 m de error |
+| Puntos (sonido + movimiento) | segundos | 6 de 10 dentro de ±2 s; los fallos son límites de 3-8 s |
+| Bola (movimiento + Kalman) | ≈ 1 min por 30 s de vídeo | 6 % de aciertos reales: no sirve |
+| Informe y clips | minutos | otro hilo; ver iteración 6 |
+
+Un partido de 25 min tarda en total ≈ 2,5 horas de proceso en el portátil, casi todo detección (≈ 110 min), y se puede dejar de un tirón por la noche.
+
+**Funciona**: mapas de calor y distancias por jugador y por pareja; identidades con ropa distinta; puntos aproximados; informe y clips.
+
+**No funciona o no se midió**:
+- La bola, con la cámara baja y la línea base clásica (6 %).
+- Los límites exactos de cada punto (±3-8 s en 4 de 10) y los saques fallados, que cuentan como punto.
+- La identidad si dos compañeros visten igual (64-96 % con permutación; ahora hay aviso).
+- Velocidad punta y sprints (probablemente inflados) y la pareja lejana.
+- Comparación con cámara elevada (sin partido grabado).
+
+**Siguiente paso recomendado**: grabar un partido con cámara elevada (3-4 m) según `03-guia-grabacion.md` y repetir el proceso: es el cambio más barato que puede arreglar la pareja lejana, la bola y los saques. Después, según los números, ajustar un modelo de bola con tus vídeos (marcar unas cientos de bolas; entrenar en CPU es lento, hay que valorar un alquiler de GPU puntual) o confirmar la licencia de un modelo ya entrenado. Propuesta de producto en el ADR 0005.
