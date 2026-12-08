@@ -13,7 +13,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from padel.court.homography import Homography
-from padel.players import identity, tracklets
+from padel.players import identity, lookmodel, tracklets
 from padel.players.appearance import Look, distance
 from padel.players.detect_stage import Sample, load_samples
 from padel.players.identity import PLAYER_IDS, Candidate, Frame, TrackResult, track_players
@@ -222,6 +222,8 @@ def _report(
 def tuning(overrides: dict[str, float] | None) -> Iterator[None]:
     """Temporarily change tracking constants (developer sweeps only)."""
     targets = {
+        "BIG_BOX": lookmodel,
+        "PAIR_NAMING": lookmodel,
         "APPEARANCE_WEIGHT_M": identity,
         "LOOK_ACCEPT": identity,
         "ACCEPT": tracklets,
