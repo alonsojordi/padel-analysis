@@ -147,3 +147,31 @@ TrackNetV3 (MIT, código y pesos; ver `THIRD_PARTY.md`) exportado a ONNX (`scrip
 Comprobación a mano (22 fotogramas del tramo 1158, mismos criterios que la línea base): de 16 círculos, **9 estaban sobre la bola (56 %)**; la bola en juego se veía en 19 imágenes y el modelo la marcó bien en 9 (**47 % de las veces que se veía**). Línea base clásica: 1 de 16 círculos (6 %). El modelo apenas detecta la bola en la mitad cercana (2-17 fotogramas de 1 800), donde se ve más grande pero borrosa y cruzada por los jugadores.
 
 Lectura: el modelo entrenado en bádminton ya es útil (de 6 % a 56 % de precisión) sin ajustar nada, pero no es fiable ni cubre la pareja cercana. Mejoras por probar: filtrar por trayectoria continua (descartar saltos imposibles), el segundo modelo de TrackNetV3 que rellena huecos, y ajuste fino con bolas marcadas de estos vídeos. La muestra es de 22 fotogramas de un solo tramo: orientativa.
+
+## Rendimiento (T-80 a T-84, 8 dic 2026)
+
+Partido 1158 (11,9 min, cámara baja), portátil i7-6700HQ con gráfica integrada HD 530, enchufado.
+Detalle y decisiones en el ADR 0007. Tiempos en minutos de proceso por minuto de vídeo.
+
+| Etapa | Antes (v0: copia 720p, 10 fps, CPU, todo el vídeo) | Ahora (original, 5 fps, gráfica + CPU, solo juego) |
+|---|---|---|
+| Copia ligera 720p al importar | 1,0-1,4 | ya no se hace |
+| Buscar el juego en el audio | — | 0,00 (analiza el 94 % del vídeo) |
+| Leer fotogramas | 0,04 | 0,02 |
+| Preparar imágenes para el detector | 0,14 | 0,13 |
+| Detectar jugadores (2 mosaicos) | 4,49 | 1,32 (los dos mosaicos a la vez) |
+| Color de ropa y resto | 0,03 | 0,05 (incluye 8 intentos de colores) |
+| **Total** | **≈ 5,9** | **1,42** |
+| **Partido de 90 min** | **≈ 8,9 h** | **≈ 2,1 h** |
+
+Precisión frente a la referencia a 10 fps (mismo partido, mismo método de colores): identidades
+88 % (referencia 94 %), puntos 6 de 10 a ±2 s (igual), distancias 0, −3, −4 y −9 % (el −9 % es el
+jugador del fondo), zonas dentro de 4 puntos. A 10 fps con la gráfica el partido tardaría ≈ 4,0 h.
+Sin gráfica Intel (solo CPU) a 5 fps: 2,2 min por minuto, ≈ 3,3 h.
+
+Mitad lejana en 1080p (300 fotos de juego del 1158, CPU): la pareja del fondo sale completa en el
+89,0 % de las fotos con el método actual (2 mosaicos de 720p sobre toda la pista). Recortando solo
+la mitad lejana: 87,0 % en 720p y 87,0 % en 1080p con un mosaico (≈ 210 ms), y 91,7 % en 1080p con
+dos mosaicos (≈ 420 ms, solo para esa mitad). Más resolución sola no ayuda, porque el detector
+reduce la imagen a su tamaño de entrada; con dos mosaicos gana 2,7 puntos pero casi duplica el
+tiempo de detección. No se adopta.
