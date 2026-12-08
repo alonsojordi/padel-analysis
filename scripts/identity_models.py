@@ -10,17 +10,18 @@ from itertools import combinations
 
 from padel.config import load_settings
 from padel.court.calibration import load_calibration
-from padel.players.appearance import HUE_BINS, PART_SIZE, VALUE_BINS, distance
+from padel.players.appearance import HUE_BINS, PART_SIZE, distance
 from padel.players.track_stage import prepare_timeline
 
 
 def describe(part: tuple[float, ...]) -> str:
     hues = part[:HUE_BINS]
-    bright = part[HUE_BINS : HUE_BINS + VALUE_BINS]
+    dark, white, grey = part[HUE_BINS : HUE_BINS + 3]
     top = sorted(range(HUE_BINS), key=lambda i: -hues[i])[:2]
     shown = ", ".join(f"tono {i * 10}-{i * 10 + 9}º {hues[i]:.0%}" for i in top if hues[i] > 0.05)
-    levels = " ".join(f"{v:.0%}" for v in bright)
-    return f"brillo (negro a blanco) {levels}" + (f", {shown}" if shown else "")
+    return f"oscuro {dark:.0%}, blanco {white:.0%}, gris {grey:.0%}" + (
+        f", {shown}" if shown else ""
+    )
 
 
 def main() -> None:
