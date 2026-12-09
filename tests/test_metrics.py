@@ -29,8 +29,9 @@ def _positions(n: int = 300, step: float = 0.2) -> Positions:
     x[1], y[1] = 7.0, 5.0
     x[2], y[2] = 3.0, 15.0
     x[3], y[3] = 7.0, 15.0
-    y[0, 10:15] = 5.0 + 5.0 * (t[10:15] - t[10])
-    y[0, 15:] = y[0, 14]
+    x[0, :10] = 0.5
+    x[0, 10:20] = 0.5 + 5.0 * (t[10:20] - t[10])  # a 2 s sprint at 5 m/s across the court
+    x[0, 20:] = x[0, 19]
     return Positions(t=t, x=x, y=y, play=np.ones(n, dtype=bool))
 
 
@@ -70,11 +71,11 @@ def test_pairs_follow_the_sides() -> None:
 def test_metrics_distance_and_sprint() -> None:
     m = compute_metrics(_positions())
     j1 = m.players[0]
-    assert abs(j1.distance_m - 4.0) < 0.1
+    assert abs(j1.distance_m - 9.0) < 0.1
     assert j1.sprints == 1
     assert m.players[1].distance_m == 0.0
     assert m.players[2].far_half and not m.players[0].far_half
-    assert m.pairs[0].mean_distance_m > 3.9
+    assert m.pairs[0].mean_distance_m > 2.0
     assert "J1" in summary_text(m)
 
 
@@ -86,7 +87,7 @@ def test_flip_after_change_of_ends() -> None:
     assert not far[0, 10] and far[0, 399]
     x, y = flipped_points(pos, 0)
     assert np.all(y < 10.5)
-    assert np.isclose(x[-1], 7.0)
+    assert np.isclose(x[-1], 0.5)
 
 
 def test_positions_roundtrip(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -105,3 +106,40 @@ def test_heatmap_peak_and_render() -> None:
     assert abs(row * 0.5 - 4.0) < 1.0 and abs(col * 0.5 - 2.0) < 1.0
     img = render(x, y, "J1")
     assert img.ndim == 3 and img.shape[2] == 3
+
+
+def test_one_detection_jump_is_not_a_top_speed() -> None:
+    pos = _positions()
+    pos.y[1, 100] += 4.0  # one wrong detection: 20 m/s for one step, twice (there and back)
+    metrics = compute_metrics(pos)
+    assert metrics.players[1].top_speed_mps < 9.0
+    assert metrics.players[1].sprints == 0
+
+
+def test_metrics_are_split_by_side_and_far_speed_is_not_given() -> None:
+    n = 400
+    pos = _positions(n)
+    # J1 and J2 defend the near end for 200 samples, then the teams change ends
+    for i, far_start in ((0, 15.0), (1, 15.0)):
+        pos.y[i, 200:] = far_start
+    for i in (2, 3):
+        pos.y[i, 200:] = 5.0
+    metrics = compute_metrics(pos)
+    p = metrics.players[0]
+    assert p.near is not None and p.far is not None
+    assert abs(p.near.seconds - 40.0) < 3 and abs(p.far.seconds - 40.0) < 3
+    assert p.near.top_speed_mps is not None and p.far.top_speed_mps is None
+    assert p.far.approximate and not p.near.approximate
+    text = summary_text(metrics)
+    assert "lado cercano" in text and "lado lejano (aproximado)" in text
+
+
+def test_far_distance_ignores_jitter() -> None:
+    n = 400
+    pos = _positions(n)
+    rng = np.random.default_rng(0)
+    for i in (2, 3):  # far players standing still with detection noise
+        pos.x[i] = 5.0 + rng.normal(0, 0.15, n)
+        pos.y[i] = 15.0 + rng.normal(0, 0.3, n)
+    far = compute_metrics(pos).players[2].far
+    assert far is not None and far.distance_m < 25.0  # raw step-by-step would add up to ~200 m
