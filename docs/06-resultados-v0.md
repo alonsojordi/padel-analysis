@@ -247,3 +247,10 @@ Herramientas: `padel bola-marcar` (marcado a mano, un clic por imagen) y `script
 - Prueba en un partido no usado para entrenar (1158, tramo de 30 s desde 361 s, 22 imágenes revisadas por el autor): círculo en la bola **9/16 (56 %) → 14/16 (88 %)**; bola visible sin círculo, 3 de 6 igual. El modelo marca menos fotogramas (38 % frente a 47 %) pero se equivoca mucho menos.
 - Límites: 16 círculos por hoja (cada imagen son 6 puntos), un solo tramo, un solo partido de entrenamiento. Falta repetir con otro tramo y con partidos de otra pareja/cámara. La hoja de 1209 no se rellenó (ese tramo estaba en el entrenamiento).
 - Los pesos ajustados viven fuera del repositorio (`C:\padel\models\ft\`).
+
+## Confirmar quién es quién (9 dic 2026, tarea 6, F4)
+`padel process` avisa si dos compañeros visten muy parecido (distancia de color < 0,3) y `padel quien PARTIDO` enseña 3 imágenes con los 4 jugadores numerados y la identidad supuesta; Intro = correcto, o se escribe la identidad real de cada número. Las respuestas se guardan en `identity_anchors.json` (carpeta del partido, fuera del repo): las personas de esos momentos quedan fijadas y el resto sale del seguimiento normal (color, posición). `padel quien PARTIDO --borrar` lo deshace.
+
+- Sin confirmaciones el comportamiento no cambia: banco de regresión idéntico (identidades 96 % / 98 % / 86 % / 90 % en 1140 / 1158 / 1210 / 1209).
+- Probado de punta a punta en 1209 aceptando lo supuesto: imágenes generadas, recálculo correcto, resultado igual.
+- Limitación: ninguno de los 4 partidos tiene compañeros con ropa igual, así que la mejora real no está medida; solo hay un test sintético en el que dos compañeros de color idéntico se separan gracias a las confirmaciones. Pendiente de medir en el primer partido con ropa igual.

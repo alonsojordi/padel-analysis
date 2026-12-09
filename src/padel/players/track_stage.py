@@ -14,11 +14,12 @@ from pydantic import BaseModel, ConfigDict
 
 from padel.court.homography import Homography
 from padel.players import identity, lookmodel, tracklets
+from padel.players.anchors import forced_owners, load_anchors
 from padel.players.appearance import Look, distance
 from padel.players.detect_stage import Sample, load_samples
 from padel.players.identity import PLAYER_IDS, Candidate, Frame, TrackResult, track_players
 from padel.players.lookmodel import build_look_models
-from padel.players.tracklets import track_with_models
+from padel.players.tracklets import Tracklet, track_with_models
 
 TRACKS_FILE = "tracks.json"
 SEGMENTS_FILE = "segments.json"
@@ -286,7 +287,16 @@ def prepare_timeline(
 
 def _attempt(match_dir: Path, homography: Homography, seed: int) -> Tracks:
     accepted, models = prepare_timeline(match_dir, homography, seed)
-    result = track_with_models(accepted, models) if models else track_players(accepted)
+    anchors = load_anchors(match_dir)
+
+    def forced_for(trks: list[Tracklet]) -> dict[int, str]:
+        return forced_owners(trks, anchors)
+
+    result = (
+        track_with_models(accepted, models, forced_for if anchors else None)
+        if models
+        else track_players(accepted)
+    )
     segments = play_segments(result.frames)
     return Tracks(result=result, segments=segments, report=_report(models, result, segments))
 
