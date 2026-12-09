@@ -1,6 +1,6 @@
 # ADR 0009 — Bola: plan de ajuste fino de TrackNetV3 (propuesto)
 
-Fecha: 9 dic 2026 · Estado: **propuesto**, pendiente de decisión del autor
+Fecha: 9 dic 2026 · Estado: **aceptado** (opciones 1-2 ejecutadas; resultados en docs/06)
 
 ## Contexto
 TrackNetV3 (MIT, pesos incluidos) acierta en torno al 56 % (cámara baja, 1158) y 81 % (cámara de 1,7 m, 1209) de los círculos que dibuja, con un recall del 47-72 %. Falla sobre todo en la mitad cercana (bola grande y rápida, a veces tapada por el jugador o los postes). Tarda ≈5 min por 30 s de vídeo en el portátil. Las identidades, posiciones y mapas de calor ya funcionan sin bola; la bola haría falta para golpes, ganadores y errores (tarea 14).

@@ -237,3 +237,13 @@ Resultados en los 4 partidos (punta y sprints antes → después; distancia medi
 | 1209 (1,7 m) | 20-27 → 9-15 | 8-42 → 0-2 | 632-932 → 537-657 |
 
 La velocidad media sobre el tiempo de juego baja de 4-6 km/h a 3-4 km/h. No hay medida real para validarlo todavía (haría falta recorrer una distancia conocida); queda como comprobación pendiente. Las distancias del banco de regresión cambian con este PR (son avisos, no bloqueos): hay que guardar una referencia nueva tras fusionar.
+
+## Bola: ajuste fino de TrackNet con marcas propias (9 dic 2026, tarea 10)
+Herramientas: `padel bola-marcar` (marcado a mano, un clic por imagen) y `scripts/finetune_tracknet.py` (entrenamiento en CPU, entorno PyTorch aparte; nada sale del ordenador).
+
+- Datos: 1646 marcas del partido 2026-12-08_1209 (36 tramos de 3 s, 87 % con bola visible). 610 secuencias de 8 fotogramas para entrenar y 145 para comprobar (15 % de los segundos apartados).
+- Entrenamiento: lote 2, 8 hilos, 31 de 53 tensores congelados, ≈38 min por época. Se cortó en la época 5 (cierre de la sesión de control remoto, no fallo del script); se usan los pesos de la época 4.
+- Comprobación interna (secuencias apartadas del mismo partido): precisión/recall 66 %/38 % antes → 79/43, 86/52, 89/60, **90/62** tras 4 épocas (la mejora se frena).
+- Prueba en un partido no usado para entrenar (1158, tramo de 30 s desde 361 s, 22 imágenes revisadas por el autor): círculo en la bola **9/16 (56 %) → 14/16 (88 %)**; bola visible sin círculo, 3 de 6 igual. El modelo marca menos fotogramas (38 % frente a 47 %) pero se equivoca mucho menos.
+- Límites: 16 círculos por hoja (cada imagen son 6 puntos), un solo tramo, un solo partido de entrenamiento. Falta repetir con otro tramo y con partidos de otra pareja/cámara. La hoja de 1209 no se rellenó (ese tramo estaba en el entrenamiento).
+- Los pesos ajustados viven fuera del repositorio (`C:\padel\models\ft\`).
