@@ -254,3 +254,18 @@ Herramientas: `padel bola-marcar` (marcado a mano, un clic por imagen) y `script
 - Sin confirmaciones el comportamiento no cambia: banco de regresión idéntico (identidades 96 % / 98 % / 86 % / 90 % en 1140 / 1158 / 1210 / 1209).
 - Probado de punta a punta en 1209 aceptando lo supuesto: imágenes generadas, recálculo correcto, resultado igual.
 - Limitación: ninguno de los 4 partidos tiene compañeros con ropa igual, así que la mejora real no está medida; solo hay un test sintético en el que dos compañeros de color idéntico se separan gracias a las confirmaciones. Pendiente de medir en el primer partido con ropa igual.
+
+## Puntos con 4 partidos de referencia (9 dic 2026, tarea 7)
+Referencias del autor: 37 puntos en 4 partidos (1158: 9, 1140: 10, 1210: 10, 1209: 8; tramos de ≈5 min por partido). Detector actual (audio de golpes + movimiento), solo dentro del tramo anotado:
+
+| Criterio | Actual | Inicio −2 s, cola 0, hueco 5 s |
+|---|---|---|
+| Inicio y fin a ±2 s | 5 de 37 | 8 de 37 |
+| Inicio y fin a ±4 s | 9 | 11 |
+| Solape (IoU) ≥ 0,5 | 19 | 23 |
+| Solape (IoU) ≥ 0,7 | 7 | 12 |
+
+- El número de puntos detectados dentro del tramo es parecido al real (10-13 frente a 8-10): el detector «ve» más o menos los puntos que hay; lo que falla son los límites (inicio unos 2 s tarde, final variable). 1209 (cámara a 1,7 m) no acierta ninguno a ±4 s.
+- Con 1140 y 1210 sale mejor la variante con inicio −2 s, pero dejando un partido fuera la mejora es mínima (5 → 6 de 37 a ±2 s) y a ±3-4 s empeora 1210. **No se aplica** (`START_PAD_S` queda en 0).
+- Conclusión: con solo audio de golpes y movimiento de los jugadores no se pasa de ≈50 % de puntos bien acotados. Mejorar de verdad pide otra señal (la bola, ahora más fiable tras el ajuste fino) o aceptar un error de ±3-4 s en los límites.
+- Herramientas: `scripts/points_sweep2.py` (barrido con validación dejando un partido fuera) y `scripts/points_tolerance.py` (tolerancias y solape).
