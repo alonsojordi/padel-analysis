@@ -23,8 +23,8 @@ BoolArray = npt.NDArray[np.bool_]
 POSITIONS_FILE = "positions.npz"
 MAX_SPEED_MPS = 8.0  # faster than any player: a detection jump, not movement
 MAX_FILL_S = 1.0  # fill gaps up to this long
-WINDOW_NEAR = 5  # samples (1 s at 5 fps)
-WINDOW_FAR = 9  # longer for the far half: less precise
+WINDOW_NEAR_S = 0.5  # smoothing window; what the v0 used (5 samples at 10 fps)
+WINDOW_FAR_S = 0.9  # longer for the far half: less precise (9 samples at 10 fps)
 NET_Y = 10.0
 OWN_HALF_WINDOW_S = 15.0
 
@@ -51,6 +51,12 @@ def savgol_weights(window: int, order: int = 2) -> FloatArray:
     vander = np.vander(grid, order + 1, increasing=True)
     weights: FloatArray = np.linalg.pinv(vander)[0]
     return weights
+
+
+def odd_window(seconds: float, step: float) -> int:
+    """Samples covering ``seconds`` at one sample every ``step`` s, odd (centred window)."""
+    n = max(round(seconds / step), 1)
+    return n if n % 2 == 1 else n + 1
 
 
 def smooth_run(values: FloatArray, window: int) -> FloatArray:
@@ -102,13 +108,15 @@ def clean_series(t: FloatArray, x: FloatArray, y: FloatArray) -> tuple[FloatArra
             frac = (t[a + 1 : b] - t[a]) / (t[b] - t[a])
             x[a + 1 : b] = x[a] + frac * (x[b] - x[a])
             y[a + 1 : b] = y[a] + frac * (y[b] - y[a])
-    # 3. smooth each run; the far half gets the longer window
+    # 3. smooth each run; the far half gets the longer window (in seconds, any sampling rate)
+    step = float(np.median(np.diff(t))) if len(t) > 1 else 0.2
+    near, far = odd_window(WINDOW_NEAR_S, step), odd_window(WINDOW_FAR_S, step)
     sx, sy = x.copy(), y.copy()
     for lo, hi in _runs(~np.isnan(x)):
-        near_x = smooth_run(x[lo:hi], WINDOW_NEAR)
-        near_y = smooth_run(y[lo:hi], WINDOW_NEAR)
-        far_x = smooth_run(x[lo:hi], WINDOW_FAR)
-        far_y = smooth_run(y[lo:hi], WINDOW_FAR)
+        near_x = smooth_run(x[lo:hi], near)
+        near_y = smooth_run(y[lo:hi], near)
+        far_x = smooth_run(x[lo:hi], far)
+        far_y = smooth_run(y[lo:hi], far)
         is_far = near_y > NET_Y
         sx[lo:hi] = np.where(is_far, far_x, near_x)
         sy[lo:hi] = np.where(is_far, far_y, near_y)

@@ -3,7 +3,9 @@
 Per match the bench measures three things, all from the match folder (never the repository):
 
 - identities, against ``identity_truth.csv`` (``t,x,y,person``): where a person was at a moment.
-  The J1-J4 labels do not matter, only that each person always gets the same label;
+  The J1-J4 labels do not matter, only that each person always gets the same label. A row with no
+  sample near its moment was not analysed (warm-up or a pause skipped on purpose, ADR 0007): it is
+  left out and counted apart, never as a miss;
 - points, against ``points_truth.csv`` (``start_s,end_s``);
 - distance covered by each player (no real truth exists, so only changes are reported).
 
@@ -20,6 +22,7 @@ from itertools import permutations
 from pathlib import Path
 
 from padel.players.identity import PLAYER_IDS, Frame
+from padel.video.frames import VideoSource
 
 IDENTITY_TRUTH_FILE = "identity_truth.csv"
 BASELINE_FILE = "regression_baseline.json"
@@ -48,6 +51,7 @@ class Snapshot:
     points_reference: int | None = None
     points_detected: int | None = None
     distances_m: list[float] = field(default_factory=list)  # sorted, label-independent
+    identity_skipped: int = 0  # truth rows at moments that were not analysed
 
     @property
     def identity_rate(self) -> float | None:
@@ -66,14 +70,20 @@ def load_identity_truth(path: Path) -> list[TruthRow]:
     return rows
 
 
-def label_at(frames: list[Frame], row: TruthRow) -> str | None:
-    """The identity the tracker gives to the person at that moment, or ``None``."""
+def nearest_frame(frames: list[Frame], row: TruthRow) -> Frame | None:
+    """The sample closest to the row's moment, or ``None`` if that moment was not analysed."""
     best: Frame | None = None
     for f in frames:
         if abs(f.t - row.t) <= MAX_FRAME_GAP_S and (
             best is None or abs(f.t - row.t) < abs(best.t - row.t)
         ):
             best = f
+    return best
+
+
+def label_at(frames: list[Frame], row: TruthRow) -> str | None:
+    """The identity the tracker gives to the person at that moment, or ``None``."""
+    best = nearest_frame(frames, row)
     if best is None:
         return None
     nearest: tuple[float, str] | None = None
@@ -86,8 +96,17 @@ def label_at(frames: list[Frame], row: TruthRow) -> str | None:
     return nearest[1] if nearest else None
 
 
+def analysed_rows(frames: list[Frame], truth: list[TruthRow]) -> list[TruthRow]:
+    """Rows whose moment has a sample: the others fall in skipped warm-up or pauses."""
+    return [row for row in truth if nearest_frame(frames, row) is not None]
+
+
 def score_identity(frames: list[Frame], truth: list[TruthRow]) -> tuple[int, int]:
-    """(correct, total): best one-to-one match of persons to labels; unmatched rows are wrong."""
+    """(correct, total) over the analysed rows: best one-to-one match of persons to labels.
+
+    A row with a sample but no player near it counts as wrong.
+    """
+    truth = analysed_rows(frames, truth)
     counts: dict[tuple[str, str], int] = {}
     for row in truth:
         label = label_at(frames, row)
@@ -164,6 +183,7 @@ def measure(
     if truth_file.is_file():
         rows = load_identity_truth(truth_file)
         snap.identity_correct, snap.identity_total = score_identity(tracks.result.frames, rows)
+        snap.identity_skipped = len(rows) - snap.identity_total
     pos = build_positions(tracks)
     snap.distances_m = sorted(round(m.distance_m, 1) for m in compute_metrics(pos).players)
     wav = match_dir / AUDIO_FILE
@@ -177,7 +197,7 @@ def measure(
     return snap
 
 
-def export_truth(match_dir: Path, proxy: Path, source_fps: int, count: int = 24) -> Path:
+def export_truth(match_dir: Path, video: VideoSource, count: int = 24) -> Path:
     """Pictures with the four boxes plus ``identity_truth.csv`` to fill in the ``person`` column."""
     import random
 
@@ -199,25 +219,20 @@ def export_truth(match_dir: Path, proxy: Path, source_fps: int, count: int = 24)
     chosen = sorted(random.Random(7).sample(frames, min(count, len(frames))), key=lambda f: f.t)  # noqa: S311
     out_dir = match_dir / "identity_truth_images"
     out_dir.mkdir(exist_ok=True)
-    cap = cv2.VideoCapture(str(proxy))
     path = match_dir / IDENTITY_TRUTH_FILE
-    try:
-        with path.open("w", newline="", encoding="utf-8") as fh:
-            writer = csv.writer(fh)
-            writer.writerow(["t", "x", "y", "label", "person", "image"])
-            for n, frame in enumerate(chosen, start=1):
-                cap.set(cv2.CAP_PROP_POS_FRAMES, round(frame.t * source_fps))
-                ok, image = cap.read()
-                if not ok:
-                    continue
-                name = f"truth_{n:02d}.jpg"
-                drawn = draw_frame(np.asarray(image, dtype=np.uint8), frame, in_play=True)
-                cv2.imwrite(str(out_dir / name), drawn)
-                for p in frame.players:
-                    if p.state == "seen" and p.x is not None and p.y is not None:
-                        writer.writerow(
-                            [f"{frame.t:.1f}", f"{p.x:.2f}", f"{p.y:.2f}", p.player_id, "", name]
-                        )
-    finally:
-        cap.release()
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["t", "x", "y", "label", "person", "image"])
+        for n, frame in enumerate(chosen, start=1):
+            image = video.frame_at(frame.t)
+            if image is None:
+                continue
+            name = f"truth_{n:02d}.jpg"
+            drawn = draw_frame(np.asarray(image, dtype=np.uint8), frame, in_play=True)
+            cv2.imwrite(str(out_dir / name), drawn)
+            for p in frame.players:
+                if p.state == "seen" and p.x is not None and p.y is not None:
+                    writer.writerow(
+                        [f"{frame.t:.1f}", f"{p.x:.2f}", f"{p.y:.2f}", p.player_id, "", name]
+                    )
     return path

@@ -120,6 +120,7 @@ def test_ingest_end_to_end(tmp_path: Path, hdr: bool) -> None:
         work,
         settings=ProxySettings(chunk_seconds=2),
         progress=lambda d, t: calls.append((d, t)),
+        make_copy=True,
     )
 
     assert created
@@ -128,13 +129,16 @@ def test_ingest_end_to_end(tmp_path: Path, hdr: bool) -> None:
     match_dir = work / info.name
     assert (match_dir / MATCH_FILE).is_file()
     assert not (match_dir / PARTS_DIR).exists()
+    assert info.proxy is not None
     proxy = probe(match_dir / info.proxy.file)
     assert proxy.frame_count == 150
     assert proxy.height == 360  # never upscaled
     assert proxy.created_at is None  # metadata stripped
     assert load_match(match_dir) == info
 
-    again, created_again = ingest(src, work, settings=ProxySettings(chunk_seconds=2))
+    again, created_again = ingest(
+        src, work, settings=ProxySettings(chunk_seconds=2), make_copy=True
+    )
     assert not created_again
     assert again.name == info.name
 
@@ -145,8 +149,9 @@ def test_ingest_resumes_finished_chunks(tmp_path: Path) -> None:
     _synthetic_video(src, seconds=4)
     work = tmp_path / "work"
     settings = ProxySettings(chunk_seconds=2)
-    info, _ = ingest(src, work, settings=settings)
+    info, _ = ingest(src, work, settings=settings, make_copy=True)
     match_dir = work / info.name
+    assert info.proxy is not None
     (match_dir / info.proxy.file).unlink()
 
     # Simulate an interruption after the first chunk: keep a marker chunk in place.
@@ -157,8 +162,20 @@ def test_ingest_resumes_finished_chunks(tmp_path: Path) -> None:
     marker_mtime = (parts / "00000.mp4").stat().st_mtime
 
     calls: list[int] = []
-    ingest(src, work, settings=settings, progress=lambda d, t: calls.append(d))
+    ingest(src, work, settings=settings, progress=lambda d, t: calls.append(d), make_copy=True)
     assert calls[0] == 60  # first chunk reused instantly, not re-encoded
     assert calls[-1] == 120
     assert (match_dir / info.proxy.file).is_file()
     assert marker_mtime > 0
+
+
+@needs_ffmpeg
+def test_ingest_without_copy_only_registers(tmp_path: Path) -> None:
+    src = tmp_path / "clip.mp4"
+    _synthetic_video(src, seconds=2)
+    work = tmp_path / "work"
+    info, created = ingest(src, work)
+    assert created and info.proxy is None
+    assert info.source_path == str(src.resolve())
+    assert not (work / info.name / "proxy.mp4").exists()
+    assert ingest(src, work)[1] is False

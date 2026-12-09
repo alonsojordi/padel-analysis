@@ -28,6 +28,7 @@ from padel.players.track_stage import (
     run_track,
     static_cells,
 )
+from padel.video.frames import ProxyVideo
 from padel.vision.detector import Detection
 from tests.court_synth import camera_homography
 
@@ -90,13 +91,14 @@ def test_detect_stage_is_resumable_and_tracks(tmp_path: Path) -> None:
     hom = homography()
     detector = FourPeople(hom)
     cfg = settings()
-    computed = run_detect(tmp_path, video, hom, detector, cfg)
+    source = ProxyVideo(video, "x")
+    computed = run_detect(tmp_path, source, hom, detector, cfg)
     assert computed == 6
     first_calls = detector.calls
     assert first_calls >= 55  # 30 s at 2 samples/s
     assert chunk_is_current(tmp_path, 0, cfg)
     # Second run: nothing to do.
-    assert run_detect(tmp_path, video, hom, detector, cfg) == 0
+    assert run_detect(tmp_path, source, hom, detector, cfg) == 0
     assert detector.calls == first_calls
     # A different setting invalidates the chunks.
     other = cfg.model_copy(update={"player_fps": 1})
@@ -207,3 +209,35 @@ def test_run_track_uses_colour_models_when_available(tmp_path: Path) -> None:
     assert tracks.report is not None and tracks.report.models_found
     assert tracks.report.colour_coherence > 0.95
     assert min(tracks.report.seen_fraction.values()) > 0.8
+
+
+def test_detect_only_inside_windows(tmp_path: Path) -> None:
+    video = tmp_path / "proxy.mp4"
+    make_video(video, 30)
+    hom = homography()
+    detector = FourPeople(hom)
+    cfg = settings().model_copy(update={"windows": "w1"})
+    computed = run_detect(
+        tmp_path, ProxyVideo(video, "x"), hom, detector, cfg, windows=[(2.0, 7.0), (21.0, 24.0)]
+    )
+    assert computed == 6  # every chunk is written, empty ones too
+    times = [s.t for s in load_samples(tmp_path)]
+    assert times and all(2.0 <= t < 7.0 or 21.0 <= t < 24.0 for t in times)
+    assert len(times) == 16  # 5 s + 3 s at 2 samples/s
+    assert detector.calls == 16
+
+
+def test_windows_change_the_digest_but_old_chunks_stay_valid() -> None:
+    cfg = settings()
+    assert cfg.digest() == cfg.model_copy(update={"windows": ""}).digest()
+    assert cfg.digest() != cfg.model_copy(update={"windows": "abc"}).digest()
+
+
+def test_chunk_windows_stay_on_the_sample_grid() -> None:
+    from padel.players.detect_stage import chunk_windows
+
+    assert chunk_windows(0.0, 60.0, 5, None) == [(0.0, 60.0)]
+    parts = chunk_windows(60.0, 120.0, 5, [(10.0, 61.03), (100.0, 200.0)])
+    assert parts[0][0] == 60.0 and abs(parts[0][1] - 1.03) < 1e-9
+    assert parts[1] == (100.0, 20.0)
+    assert chunk_windows(0.0, 60.0, 4, [(70.0, 80.0)]) == []

@@ -33,6 +33,7 @@ STATIC_MAX_SPREAD_M = 99.0  # any spread: a 1 m cell this busy is not a player
 FINE_CELL_M = 0.5  # second, finer pass for objects that flicker in and out of detection
 FINE_FRACTION = 0.08
 FINE_SPREAD_M = 0.08
+COLOUR_SEEDS = 8  # colour groupings tried; the most coherent is kept (ADR 0007)
 STATIC_FRACTION = 0.2  # a 1 m cell occupied in this share of all samples is a spectator
 
 
@@ -260,7 +261,7 @@ def run_track(
 
 
 def prepare_timeline(
-    match_dir: Path, homography: Homography
+    match_dir: Path, homography: Homography, seed: int = 0
 ) -> tuple[list[tuple[float, list[Candidate]]], dict[str, Look] | None]:
     """Candidates per sample without fixed objects or non-players, and the colour models."""
     samples = load_samples(match_dir)
@@ -271,7 +272,7 @@ def prepare_timeline(
         [c for c in cands if _cell(c) not in coarse and _cell(c, FINE_CELL_M) not in fine]
         for cands in per_sample
     ]
-    models = build_look_models(cleaned)
+    models = build_look_models(cleaned, seed=seed)
     timeline = [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)]
     if models:
         timeline = [
@@ -280,11 +281,29 @@ def prepare_timeline(
     return timeline, models
 
 
-def _run_track(match_dir: Path, homography: Homography) -> Tracks:
-    accepted, models = prepare_timeline(match_dir, homography)
+def _attempt(match_dir: Path, homography: Homography, seed: int) -> Tracks:
+    accepted, models = prepare_timeline(match_dir, homography, seed)
     result = track_with_models(accepted, models) if models else track_players(accepted)
     segments = play_segments(result.frames)
-    tracks = Tracks(result=result, segments=segments, report=_report(models, result, segments))
+    return Tracks(result=result, segments=segments, report=_report(models, result, segments))
+
+
+def _run_track(match_dir: Path, homography: Homography) -> Tracks:
+    """Try several colour groupings and keep the most coherent one (ADR 0007).
+
+    The grouping of clothing colours starts from random seeds, and a poor start can mix two
+    players for the whole match. The run whose labels best agree with each player's colour
+    (``colour_coherence``) was the most accurate in the test matches, so it is kept.
+    """
+    tracks = _attempt(match_dir, homography, 0)
+    if tracks.report is not None and tracks.report.models_found:
+        for seed in range(1, COLOUR_SEEDS):
+            other = _attempt(match_dir, homography, seed)
+            if (
+                other.report is not None
+                and other.report.colour_coherence > tracks.report.colour_coherence
+            ):
+                tracks = other
     tmp = match_dir / (TRACKS_FILE + ".part")
     tmp.write_text(tracks.model_dump_json(), encoding="utf-8")
     tmp.replace(match_dir / TRACKS_FILE)

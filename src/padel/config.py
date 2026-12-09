@@ -34,10 +34,14 @@ class PathsConfig(_Section):
 
 
 class ProcessingConfig(_Section):
-    player_fps: float = Field(default=5, gt=0, le=120)
+    player_fps: float = Field(default=10, gt=0, le=120)
     chunk_seconds: int = Field(default=60, ge=5, le=3600)
     detector_input: int = Field(default=640, ge=128, le=2048, multiple_of=32)
     threads: int = Field(default=0, ge=0, le=256)
+    # T-82: analyse only the play found in the audio (warm-up, breaks and long pauses skipped)
+    only_play: bool = True
+    # T-84: auto = integrated Intel graphics + CPU when available, else CPU; or cpu / hybrid
+    detector_backend: Literal["auto", "cpu", "hybrid"] = "auto"
 
 
 class BallConfig(_Section):

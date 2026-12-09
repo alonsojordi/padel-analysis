@@ -12,6 +12,7 @@ import numpy as np
 from padel.players.debug_video import draw_frame
 from padel.players.identity import PLAYER_IDS
 from padel.players.track_stage import Tracks
+from padel.video.frames import VideoSource
 
 CHECKS_DIR = "identity_checks"
 CHECKS_FILE = "identity_checks.csv"
@@ -19,7 +20,7 @@ VERDICTS = frozenset({"ok", "mal", "no_visible"})
 
 
 def export_samples(
-    match_dir: Path, proxy: Path, tracks: Tracks, source_fps: int, count: int = 20, seed: int = 1
+    match_dir: Path, video: VideoSource, tracks: Tracks, count: int = 20, seed: int = 1
 ) -> Path:
     """Write ``count`` annotated pictures at random moments of play and a blank CSV."""
     frames = [
@@ -32,16 +33,11 @@ def export_samples(
     chosen = sorted(rng.sample(frames, min(count, len(frames))), key=lambda f: f.t)
     out_dir = match_dir / CHECKS_DIR
     out_dir.mkdir(exist_ok=True)
-    cap = cv2.VideoCapture(str(proxy))
-    try:
-        for n, frame in enumerate(chosen, start=1):
-            cap.set(cv2.CAP_PROP_POS_FRAMES, round(frame.t * source_fps))
-            ok, image = cap.read()
-            if ok:
-                drawn = draw_frame(np.asarray(image, dtype=np.uint8), frame, in_play=True)
-                cv2.imwrite(str(out_dir / f"check_{n:02d}.jpg"), drawn)
-    finally:
-        cap.release()
+    for n, frame in enumerate(chosen, start=1):
+        image = video.frame_at(frame.t)
+        if image is not None:
+            drawn = draw_frame(np.asarray(image, dtype=np.uint8), frame, in_play=True)
+            cv2.imwrite(str(out_dir / f"check_{n:02d}.jpg"), drawn)
     path = match_dir / CHECKS_FILE
     with path.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.writer(fh)
