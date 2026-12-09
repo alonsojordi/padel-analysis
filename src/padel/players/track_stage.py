@@ -13,7 +13,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from padel.court.homography import Homography
-from padel.players import identity, tracklets
+from padel.players import identity, lookmodel, tracklets
 from padel.players.appearance import Look, distance
 from padel.players.detect_stage import Sample, load_samples
 from padel.players.identity import PLAYER_IDS, Candidate, Frame, TrackResult, track_players
@@ -33,7 +33,7 @@ STATIC_MAX_SPREAD_M = 99.0  # any spread: a 1 m cell this busy is not a player
 FINE_CELL_M = 0.5  # second, finer pass for objects that flicker in and out of detection
 FINE_FRACTION = 0.08
 FINE_SPREAD_M = 0.08
-COLOUR_SEEDS = 8  # colour groupings tried; the most coherent is kept (ADR 0007)
+COLOUR_SEEDS = 1  # outer attempts; the grouping ensemble already tries 8 starts (ADR 0006)
 STATIC_FRACTION = 0.2  # a 1 m cell occupied in this share of all samples is a spectator
 
 
@@ -223,6 +223,11 @@ def _report(
 def tuning(overrides: dict[str, float] | None) -> Iterator[None]:
     """Temporarily change tracking constants (developer sweeps only)."""
     targets = {
+        "BIG_BOX": lookmodel,
+        "COLOUR_SEEDS": sys.modules[__name__],
+        "PAIR_NAMING": lookmodel,
+        "ENSEMBLE": lookmodel,
+        "STARTS": lookmodel,
         "APPEARANCE_WEIGHT_M": identity,
         "LOOK_ACCEPT": identity,
         "ACCEPT": tracklets,
@@ -293,7 +298,7 @@ def _run_track(match_dir: Path, homography: Homography) -> Tracks:
     """
     tracks = _attempt(match_dir, homography, 0)
     if tracks.report is not None and tracks.report.models_found:
-        for seed in range(1, COLOUR_SEEDS):
+        for seed in range(1, int(COLOUR_SEEDS)):
             other = _attempt(match_dir, homography, seed)
             if (
                 other.report is not None

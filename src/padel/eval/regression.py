@@ -155,7 +155,9 @@ def load_baseline(path: Path) -> dict[str, Snapshot]:
     return {k: Snapshot(**v) for k, v in raw.items()}
 
 
-def measure(match_dir: Path, retrack: bool = False) -> Snapshot:
+def measure(
+    match_dir: Path, retrack: bool = False, overrides: dict[str, float] | None = None
+) -> Snapshot:
     """Measure one match from its folder. ``retrack`` first repeats the tracking stage."""
     from padel.core.match import load_match
     from padel.eval.points_eval import POINTS_TRUTH_FILE, load_truth, score_points
@@ -171,7 +173,7 @@ def measure(match_dir: Path, retrack: bool = False) -> Snapshot:
         calibration = load_calibration(match_dir)
         if calibration is None:
             raise FileNotFoundError("calibración")
-        tracks: Tracks | None = run_track(match_dir, calibration.homography, {})
+        tracks: Tracks | None = run_track(match_dir, calibration.homography, overrides)
     else:
         tracks = load_tracks(match_dir)
     if tracks is None or load_match(match_dir) is None:

@@ -715,6 +715,10 @@ def regression_cmd(
             "--procesar", help="Repite antes el seguimiento (usa las detecciones guardadas)."
         ),
     ] = False,
+    tune: Annotated[
+        list[str] | None,
+        typer.Option("--ajuste", hidden=True, help="NOMBRE=valor (solo para pruebas)."),
+    ] = None,
     truth: Annotated[
         str | None,
         typer.Option("--verdad", help="Prepara imágenes y hoja de identidades de este partido."),
@@ -748,13 +752,14 @@ def regression_cmd(
         for d in work.iterdir()
         if d.is_dir() and ((d / IDENTITY_TRUTH_FILE).is_file() or (d / POINTS_TRUTH_FILE).is_file())
     )
+    overrides = {k: float(v) for k, v in (t.split("=", 1) for t in tune or [])}
     baseline_path = work / BASELINE_FILE
     baseline = load_baseline(baseline_path)
     snapshots = {}
     failed = False
     for name in names:
         try:
-            snap = measure(work / name, retrack=retrack)
+            snap = measure(work / name, retrack=retrack, overrides=overrides)
         except FileNotFoundError as err:
             typer.echo(f"{name}: falta {err}", err=True)
             failed = True

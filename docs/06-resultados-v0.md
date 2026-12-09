@@ -200,3 +200,15 @@ Referencia: 9 puntos del 1158 y 8 del 1209 (`points_truth.csv`). Resultado actua
 - En el 1209 el audio no falla por oír poco sino por oír demasiado: entre puntos hay «golpes» casi tan frecuentes como en el juego (0,7-1 por segundo frente a 0,5-0,8 dentro del punto), muchos largos (0,3-0,4 s) y graves, propios de cristal, botes y otras pistas, y entre el 50 y el 90 % de la energía está en la banda de la voz. Esos sonidos rellenan los silencios que separan puntos y los puntos 5 y 6 se unen.
 - Barrido (`scripts/points_sweep.py`): descartar golpes demasiado largos (0,1-0,2 s), demasiado débiles (8-12 veces el fondo) y cambiar el hueco que corta un punto (4-6 s). Ninguna combinación pasa de 4 puntos acertados entre los dos partidos (referencia: 4); las más estrictas bajan a 0-2. **Ningún ajuste simple mejora, no se aplica ninguno.**
 - Conclusión: con el audio solo no basta con esta cámara y este entorno. Siguientes caminos: usar el movimiento de los jugadores y sus posiciones (saque desde detrás de la línea, pareja en posición de resto) junto al audio, o la bola (TrackNetV3) dentro de los tramos de juego. Hace falta más referencia (hojas de puntos de 1140 y 1210) para no ajustar a solo dos partidos.
+
+### Identidades con conjunto de agrupaciones de color (9 dic 2026)
+Identidades según el banco (persona anotada por la ropa en ≈80 cajas por partido):
+
+| Partido | Referencia (8 dic) | Versión rápida (PR 17) | Conjunto de agrupaciones |
+|---|---|---|---|
+| 1158 | 98 % | 98 % | 98 % |
+| 1140 | 75 % | 96 % | 96 % |
+| 1210 | 84 % | 88 % | 88 % |
+| 1209 (1,7 m) | 70 % | 72 % | 90 % |
+
+Pasada de colores y seguimiento de los 4 partidos: 248 s (versión rápida sola: 381 s). Los puntos no cambian (1158: 4 de 9, 1209: 0 de 8).

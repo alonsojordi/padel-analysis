@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
+from padel.players import lookmodel
 from padel.players.appearance import PART_SIZE, distance
 from padel.players.identity import Candidate, track_players
 from padel.players.lookmodel import build_look_models
@@ -149,3 +151,40 @@ def test_refine_models_separates_mixed_colours() -> None:
     assert len(long_ones) == 2
     assert owner[long_ones[0]] != owner[long_ones[1]]  # alive together: different people
     assert distance(refined["J1"], refined["J2"]) > 0.9  # models are now well separated
+
+
+def test_models_learn_from_large_boxes_and_name_by_pair(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lookmodel, "BIG_BOX", 0.5)
+    monkeypatch.setattr(lookmodel, "PAIR_NAMING", 1.0)
+    """Far boxes are small and their colours polluted; the near ones decide the models."""
+    rng = np.random.default_rng(3)
+    near = np.array([(2.5, 4.0), (7.5, 4.0)])
+    far = np.array([(2.5, 16.0), (7.5, 16.0)])
+    samples = []
+    for k in range(400):
+        first = k < 200
+        pair_a, pair_b = (0, 1), (2, 3)
+        near_ids, far_ids = (pair_a, pair_b) if first else (pair_b, pair_a)
+        jitter = rng.normal(0, 0.8, (2, 2))
+        row = []
+        for (x, y), n in zip(np.clip(near + jitter, 0.3, 9.7), near_ids, strict=True):
+            c = cand(float(x), float(min(y, 8.0)), n)
+            row.append(c.model_copy(update={"box": (x, y, x + 1, y + 3.0)}))
+        for (x, y), n in zip(np.clip(far + jitter, 0.3, 9.7), far_ids, strict=True):
+            c = cand(float(x), float(max(y, 12.0)), 9 + n)  # polluted colour
+            row.append(c.model_copy(update={"box": (x, y, x + 0.4, y + 1.0)}))
+        samples.append(row)
+    models = build_look_models(samples)
+    assert models is not None
+    for n, pid in enumerate(("J1", "J2", "J3", "J4")):
+        assert distance(models[pid], look(n)) < 0.1
+
+
+def test_ensemble_finds_the_same_four_players(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lookmodel, "ENSEMBLE", 1.0)
+    monkeypatch.setattr(lookmodel, "STARTS", 3.0)
+    models = build_look_models(match(np.random.default_rng(1)))
+    assert models is not None
+    for n, pid in enumerate(("J1", "J2", "J3", "J4")):
+        assert distance(models[pid], look(n)) < 0.1
+    assert all(distance(m, look(7)) > 0.5 for m in models.values())
