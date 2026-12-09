@@ -802,6 +802,53 @@ def regression_cmd(
         raise typer.Exit(code=1)
 
 
+@app.command("bola-marcar")
+def ball_label_cmd(
+    match: Annotated[str, typer.Argument(help="Partido procesado.")],
+    clips: Annotated[int, typer.Option("--tramos", help="Cuántos tramos de 3 s marcar.")] = 40,
+    config: ConfigOption = None,
+) -> None:
+    """Marca a mano dónde está la pelota (un clic por imagen) para enseñar al programa."""
+    from padel.ball.labeling import (
+        LABEL_FPS,
+        LABELS_FILE,
+        Image,
+        choose_clips,
+        run_labeling,
+    )
+    from padel.eval.points_eval import POINTS_TRUTH_FILE, load_truth
+    from padel.players.track_stage import load_tracks
+    from padel.points.segment import load_points
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    if info is None:
+        typer.echo("Importa y procesa antes el partido: padel ingest / padel process", err=True)
+        raise typer.Exit(code=1)
+    starts: list[float] = []
+    truth_file = match_dir / POINTS_TRUTH_FILE
+    found = load_points(match_dir)
+    tracks = load_tracks(match_dir)
+    if truth_file.is_file():
+        starts = [a for a, _ in load_truth(truth_file)]
+    elif found:
+        starts = [p.start for p in found]
+    elif tracks is not None:
+        starts = [s.start for s in tracks.segments]
+    if not starts:
+        typer.echo("No hay puntos ni tramos de juego: ejecuta antes padel process.", err=True)
+        raise typer.Exit(code=1)
+    video = _video_or_exit(settings, match_dir, info)
+    length = 3.0
+
+    def frames_of(start: float) -> list[tuple[float, Image]]:
+        return list(video.window(start, length, LABEL_FPS))
+
+    total = run_labeling(frames_of, choose_clips(starts, clips), match_dir / LABELS_FILE)
+    typer.echo(f"Marcas guardadas: {total}. Puedes cerrar y seguir otro día: se reanuda solo.")
+
+
 @app.command("eval")
 def eval_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],
