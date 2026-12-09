@@ -500,6 +500,7 @@ def who_is_who_cmd(
 
     from padel.court.calibration import load_calibration
     from padel.players.anchors import (
+        ANCHOR_DIR,
         ANCHORS_FILE,
         anchor_from_answer,
         choose_anchor_frames,
@@ -520,6 +521,8 @@ def who_is_who_cmd(
         raise typer.Exit(code=1)
     if reset:
         (match_dir / ANCHORS_FILE).unlink(missing_ok=True)
+        for old in (match_dir / ANCHOR_DIR).glob("quien_*.jpg"):
+            old.unlink()
         run_track(match_dir, calibration.homography)
         typer.echo("Confirmaciones borradas y partido recalculado.")
         return
@@ -540,17 +543,24 @@ def who_is_who_cmd(
             os.startfile(str(path))  # noqa: S606 - opens the picture for the user
         current = [pid for _, pid, _ in numbered_order(frame)]
         typer.echo("Ahora: " + "  ".join(f"{i}={p}" for i, p in enumerate(current, start=1)))
-        answer = typer.prompt(
-            "Si es correcto pulsa Intro; si no, escribe la identidad de cada número "
-            "(p. ej. J2 J1 J3 J4)",
-            default="",
-            show_default=False,
-        ).split()
+        answer = (
+            typer.prompt(
+                "Si es correcto pulsa Intro; si no, escribe la identidad de cada número "
+                "(p. ej. J2 J1 J3 J4)",
+                default="",
+                show_default=False,
+            )
+            .replace("\ufeff", "")
+            .split()
+        )
         if not answer:
             answer = current
         answer = [a.upper() for a in answer]
         if len(answer) != len(current) or sorted(answer) != sorted(PLAYER_IDS):
-            typer.echo("Respuesta no válida (usa J1 J2 J3 J4 sin repetir). Salto esta imagen.")
+            typer.echo(
+                f"Respuesta no válida ({' '.join(answer)}): usa J1 J2 J3 J4 sin repetir, "
+                "o solo Intro. Salto esta imagen."
+            )
             continue
         anchors.append(anchor_from_answer(frame, answer))
     if not anchors:
