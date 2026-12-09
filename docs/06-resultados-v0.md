@@ -222,3 +222,18 @@ Prueba con `padel identidad-sim` (se sustituyen los colores de cada pareja por s
 | 0,1 (elegido) | 60 % / 60 % | 51 % / 100 % |
 | 0,2 | 77 % / 77 % | 51 % / 100 % |
 Con ropa real, el banco con peso 0,1: 1158 98 %, 1140 96 %, 1210 86 % (88 %), 1209 90 %; con 0,2 baja el 1209 a 87 %.
+
+## Métricas por lado y velocidad máxima (9 dic 2026, tareas 8 y 9)
+- Cada jugador tiene ahora métricas separadas según defienda el lado cercano o el lejano (según el lado del equipo, `own_half_far`). El lado cercano es fiable (≈0,3 m de error). El lejano se marca como **aproximado**: la distancia se mide sobre posiciones promediadas de 1 s (para que el temblor de la detección no sume metros) y no se da velocidad máxima. El total de distancia es la suma de ambos lados.
+- Velocidad máxima y sprints: se calculan por **desplazamiento en 1 s** (un salto de la detección que va y vuelve ya no cuenta) y con tope de 9 m/s (32 km/h) como error de seguimiento, y solo en el lado cercano.
+
+Resultados en los 4 partidos (punta y sprints antes → después; distancia media por jugador antes → después):
+
+| Partido | Punta (km/h) | Sprints | Distancia por jugador (m) |
+|---|---|---|---|
+| 1158 | 19-25 → 8-11 | 8-21 → 0-2 | 693-860 → 481-667 |
+| 1140 | 16-26 → 9-11 | 6-48 → 0-1 | 1000-1126 → 694-884 |
+| 1210 | 20-25 → 10-12 | 15-60 → 0-3 | 1592-1806 → 1109-1332 |
+| 1209 (1,7 m) | 20-27 → 9-15 | 8-42 → 0-2 | 632-932 → 537-657 |
+
+La velocidad media sobre el tiempo de juego baja de 4-6 km/h a 3-4 km/h. No hay medida real para validarlo todavía (haría falta recorrer una distancia conocida); queda como comprobación pendiente. Las distancias del banco de regresión cambian con este PR (son avisos, no bloqueos): hay que guardar una referencia nueva tras fusionar.
