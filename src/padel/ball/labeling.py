@@ -48,6 +48,17 @@ def choose_clips(starts: list[float], count: int, seed: int = 3) -> list[float]:
     return chosen
 
 
+def tile_spans(spans: list[tuple[float, float]], seconds: float = CLIP_SECONDS) -> list[float]:
+    """Starts of consecutive ``seconds``-long clips covering each (start, end) stretch of play."""
+    out: list[float] = []
+    for start, end in spans:
+        t = start
+        while t + seconds <= end + 0.5 * seconds:
+            out.append(round(t, 1))
+            t += seconds
+    return out
+
+
 def save_labels(path: Path, labels: list[Label]) -> None:
     tmp = path.with_suffix(".part")
     with tmp.open("w", newline="", encoding="utf-8") as fh:
