@@ -13,6 +13,7 @@ import numpy as np
 
 from padel.ball.classical import BallObservation, BallTracker, ClassicalBallTracker, Image
 from padel.court.homography import Homography
+from padel.video.frames import VideoSource
 
 BALL_DIR = "ball_check"
 SAMPLES_WITH_BALL = 16
@@ -54,19 +55,11 @@ class BallStats:
         return self.seen / self.frames if self.frames else 0.0
 
 
-def read_segment(video: Path, start_s: float, seconds: float) -> tuple[list[Image], float]:
-    cap = cv2.VideoCapture(str(video))
-    try:
-        fps = cap.get(cv2.CAP_PROP_FPS) or 60.0
-        cap.set(cv2.CAP_PROP_POS_FRAMES, round(start_s * fps))
-        frames: list[Image] = []
-        for _ in range(round(seconds * fps)):
-            ok, frame = cap.read()
-            if not ok:
-                break
-            frames.append(np.asarray(frame, dtype=np.uint8))
-    finally:
-        cap.release()
+def read_segment(
+    video: VideoSource, start_s: float, seconds: float, fps: float
+) -> tuple[list[Image], float]:
+    """Every frame of the stretch at ``fps`` (the ball is tracked frame by frame)."""
+    frames = [np.asarray(frame, dtype=np.uint8) for _, frame in video.window(start_s, seconds, fps)]
     return frames, float(fps)
 
 
@@ -105,7 +98,8 @@ def sample_frame(frame: Image, point: tuple[float, float] | None) -> Image:
 
 def run_ball(
     match_dir: Path,
-    proxy: Path,
+    video: VideoSource,
+    fps: float,
     homography: Homography,
     start_s: float,
     seconds: float,
@@ -113,7 +107,7 @@ def run_ball(
     tracker: BallTracker | None = None,
     progress: Callable[[int, int], None] | None = None,
 ) -> BallStats:
-    frames, fps = read_segment(proxy, start_s, seconds)
+    frames, fps = read_segment(video, start_s, seconds, fps)
     obs = (tracker or ClassicalBallTracker()).track(frames, progress)
     net_y = float(homography.to_image([(5.0, 10.0)])[0][1])
     stats = summarise(obs, len(frames), net_y)
