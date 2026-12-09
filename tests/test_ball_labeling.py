@@ -13,6 +13,7 @@ from padel.ball.labeling import (
     interpolate,
     load_labels,
     save_labels,
+    tile_spans,
 )
 
 
@@ -50,3 +51,8 @@ def test_interpolate_fills_only_close_visible_marks() -> None:
     assert all(0.0 <= t <= 0.1 or t >= 1.0 for t in times)
     mid = min(out, key=lambda lab: abs(lab.t - 0.05))
     assert abs(mid.x - 0.05) < 0.02 and abs(mid.y - 0.1) < 0.02
+
+
+def test_tile_spans_cover_each_rally_with_consecutive_clips() -> None:
+    assert tile_spans([(10.0, 20.0)]) == [10.0, 13.0, 16.0]
+    assert len(tile_spans([(0.0, 20.0), (50.0, 53.0)])) >= 7

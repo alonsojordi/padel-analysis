@@ -814,7 +814,10 @@ def ball_label_cmd(
         LABELS_FILE,
         Image,
         choose_clips,
+        clip_done,
+        load_labels,
         run_labeling,
+        tile_spans,
     )
     from padel.eval.points_eval import POINTS_TRUTH_FILE, load_truth
     from padel.players.track_stage import load_tracks
@@ -826,17 +829,17 @@ def ball_label_cmd(
     if info is None:
         typer.echo("Importa y procesa antes el partido: padel ingest / padel process", err=True)
         raise typer.Exit(code=1)
-    starts: list[float] = []
+    spans: list[tuple[float, float]] = []
     truth_file = match_dir / POINTS_TRUTH_FILE
     found = load_points(match_dir)
     tracks = load_tracks(match_dir)
     if truth_file.is_file():
-        starts = [a for a, _ in load_truth(truth_file)]
+        spans = load_truth(truth_file)
     elif found:
-        starts = [p.start for p in found]
+        spans = [(p.start, p.end) for p in found]
     elif tracks is not None:
-        starts = [s.start for s in tracks.segments]
-    if not starts:
+        spans = [(s.start, s.end) for s in tracks.segments]
+    if not spans:
         typer.echo("No hay puntos ni tramos de juego: ejecuta antes padel process.", err=True)
         raise typer.Exit(code=1)
     video = _video_or_exit(settings, match_dir, info)
@@ -845,7 +848,16 @@ def ball_label_cmd(
     def frames_of(start: float) -> list[tuple[float, Image]]:
         return list(video.window(start, length, LABEL_FPS))
 
-    total = run_labeling(frames_of, choose_clips(starts, clips), match_dir / LABELS_FILE)
+    labels_path = match_dir / LABELS_FILE
+    labels = load_labels(labels_path)
+    pending = [t for t in tile_spans(spans) if not clip_done(labels, t)]
+    already = sum(1 for t in tile_spans(spans) if clip_done(labels, t))
+    starts = choose_clips(pending, max(clips - already, 0))
+    if not starts:
+        typer.echo(f"Ya tienes {already} tramos marcados: con {clips} basta. Más: --tramos N")
+        return
+    typer.echo(f"Tramos marcados: {already}. Faltan {len(starts)} para llegar a {clips}.")
+    total = run_labeling(frames_of, starts, labels_path)
     typer.echo(f"Marcas guardadas: {total}. Puedes cerrar y seguir otro día: se reanuda solo.")
 
 
