@@ -14,7 +14,7 @@ sometimes partly hidden. Instead:
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from padel.players.appearance import Look, distance, mean_look
@@ -171,12 +171,29 @@ def refine_models(
     return current
 
 
-def assign_identities(tracklets: list[Tracklet], models: dict[str, Look]) -> dict[int, str]:
-    """Identity of each tracklet (by index), longest tracklets first."""
+def assign_identities(
+    tracklets: list[Tracklet],
+    models: dict[str, Look],
+    forced: dict[int, str] | None = None,
+) -> dict[int, str]:
+    """Identity of each tracklet (by index), longest tracklets first.
+
+    ``forced`` are identities the user confirmed (F4): they are placed first and never changed.
+    """
     order = sorted(range(len(tracklets)), key=lambda k: -len(tracklets[k].members))
     taken: dict[str, list[int]] = {pid: [] for pid in PLAYER_IDS}
     result: dict[int, str] = {}
+    for k, pid in (forced or {}).items():
+        overlap = any(
+            tracklets[o].start <= tracklets[k].end and tracklets[k].start <= tracklets[o].end
+            for o in taken[pid]
+        )
+        if not overlap:
+            taken[pid].append(k)
+            result[k] = pid
     for k in order:
+        if k in result:
+            continue
         trk = tracklets[k]
         look = trk.mean_look()
         if look is None or is_motionless(trk):
@@ -230,12 +247,14 @@ def _position_cost(trk: Tracklet, others: list[Tracklet]) -> float:
 
 
 def track_with_models(
-    samples: Sequence[tuple[float, Sequence[Candidate]]], models: dict[str, Look]
+    samples: Sequence[tuple[float, Sequence[Candidate]]],
+    models: dict[str, Look],
+    forced_for: Callable[[list[Tracklet]], dict[int, str]] | None = None,
 ) -> TrackResult:
     """Identities for every sample from tracklets and the players' colour models."""
     tracklets = build_tracklets(samples)
     models = refine_models(tracklets, models)
-    owner = assign_identities(tracklets, models)
+    owner = assign_identities(tracklets, models, forced_for(tracklets) if forced_for else None)
     return frames_from_owner(samples, tracklets, owner, models)
 
 

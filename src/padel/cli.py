@@ -476,7 +476,7 @@ def process(
             if rep.model_distances.get(pair, 1.0) < PARTNER_ALIKE_DISTANCE:
                 typer.echo(
                     f"  Aviso: {pair} visten muy parecido; el programa puede confundirlos "
-                    "entre sí. Revisa las identidades de esa pareja."
+                    "entre sí. Confirma quién es quién con: padel quien " + match
                 )
     if debug_video:
         with progress_bar("Creando vídeo de depuración") as report:
@@ -484,6 +484,84 @@ def process(
                 match_dir, video, tracks.result.frames, tracks.segments, report
             )
         typer.echo(f"Vídeo de depuración: {path}")
+
+
+@app.command("quien")
+def who_is_who_cmd(
+    match: Annotated[str, typer.Argument(help="Partido procesado.")],
+    count: Annotated[int, typer.Option("--imagenes", help="Cuántas imágenes confirmar.")] = 3,
+    reset: Annotated[
+        bool, typer.Option("--borrar", help="Olvida las confirmaciones anteriores.")
+    ] = False,
+    config: ConfigOption = None,
+) -> None:
+    """Confirma quién es quién en unas imágenes (útil si dos compañeros visten igual)."""
+    import os
+
+    from padel.court.calibration import load_calibration
+    from padel.players.anchors import (
+        ANCHORS_FILE,
+        anchor_from_answer,
+        choose_anchor_frames,
+        export_anchor_images,
+        numbered_order,
+        save_anchors,
+    )
+    from padel.players.identity import PLAYER_IDS
+    from padel.players.track_stage import load_tracks, run_track
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    calibration = load_calibration(match_dir) if info else None
+    tracks = load_tracks(match_dir) if info else None
+    if info is None or calibration is None or tracks is None:
+        typer.echo("Procesa antes el partido: padel process", err=True)
+        raise typer.Exit(code=1)
+    if reset:
+        (match_dir / ANCHORS_FILE).unlink(missing_ok=True)
+        run_track(match_dir, calibration.homography)
+        typer.echo("Confirmaciones borradas y partido recalculado.")
+        return
+    frames = choose_anchor_frames(tracks, count)
+    if not frames:
+        typer.echo("No hay momentos con los 4 jugadores bien separados para preguntar.")
+        return
+    video = _video_or_exit(settings, match_dir, info)
+    images = export_anchor_images(match_dir, video, frames)
+    typer.echo(
+        "Te enseño imágenes con los jugadores numerados (1 = el de más a la izquierda).\n"
+        "Junto a cada número ves la identidad que ha supuesto el programa (J1 a J4)."
+    )
+    anchors = []
+    for n, (frame, path) in enumerate(images, start=1):
+        typer.echo(f"\nImagen {n} de {len(images)}: {path}")
+        if hasattr(os, "startfile"):
+            os.startfile(str(path))  # noqa: S606 - opens the picture for the user
+        current = [pid for _, pid, _ in numbered_order(frame)]
+        typer.echo("Ahora: " + "  ".join(f"{i}={p}" for i, p in enumerate(current, start=1)))
+        answer = typer.prompt(
+            "Si es correcto pulsa Intro; si no, escribe la identidad de cada número "
+            "(p. ej. J2 J1 J3 J4)",
+            default="",
+            show_default=False,
+        ).split()
+        if not answer:
+            answer = current
+        answer = [a.upper() for a in answer]
+        if len(answer) != len(current) or sorted(answer) != sorted(PLAYER_IDS):
+            typer.echo("Respuesta no válida (usa J1 J2 J3 J4 sin repetir). Salto esta imagen.")
+            continue
+        anchors.append(anchor_from_answer(frame, answer))
+    if not anchors:
+        typer.echo("Sin confirmaciones: no cambio nada.")
+        return
+    save_anchors(match_dir, anchors)
+    with progress_bar("Recalculando identidades") as report:
+        report(0, 1)
+        run_track(match_dir, calibration.homography)
+        report(1, 1)
+    typer.echo("Hecho: identidades recalculadas con tus confirmaciones.")
 
 
 @app.command("metrics")
