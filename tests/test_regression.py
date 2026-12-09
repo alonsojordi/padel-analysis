@@ -39,10 +39,17 @@ def test_identity_score_counts_swaps_and_misses_as_wrong() -> None:
         TruthRow(0.0, 7, 3, "b"),
         TruthRow(5.0, 3, 4, "a"),  # swapped: a is now J2
         TruthRow(5.0, 6, 5, "b"),
-        TruthRow(9.0, 1, 1, "a"),  # no frame there
+        TruthRow(5.0, 9, 9, "a"),  # sample there but nobody near: a miss
     ]
     correct, total = score_identity(frames, truth)
     assert total == 5 and correct == 2
+
+
+def test_identity_score_leaves_out_moments_not_analysed() -> None:
+    # 9.0 s has no sample (warm-up or a pause skipped on purpose): neither right nor wrong
+    frames = [frame(0.0, {"J1": (2, 3), "J2": (7, 3)})]
+    truth = [TruthRow(0.0, 2, 3, "a"), TruthRow(0.0, 7, 3, "b"), TruthRow(9.0, 1, 1, "a")]
+    assert score_identity(frames, truth) == (2, 2)
 
 
 def test_compare_blocks_real_drops_only() -> None:

@@ -210,7 +210,10 @@ def draw_detections(frame: Image, detections: list[Detection], mask: Image) -> I
 
 def make_detector(model: BenchModel, threads: int) -> OnnxDetector:
     """Open a model file; the input size is read from the ONNX file itself."""
-    return open_detector(model.path, model.kind, threads)
+    detector = open_detector(model.path, model.kind, threads, backend="cpu")
+    if not isinstance(detector, OnnxDetector):
+        raise TypeError("el banco compara modelos solo en CPU")
+    return detector
 
 
 def run_bench(

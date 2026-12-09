@@ -25,6 +25,8 @@ Se distribuyen con la aplicación. Solo licencias permitidas en `CLAUDE.md`.
 | onnxruntime | 1.32.0 | MIT | https://github.com/microsoft/onnxruntime | Inferencia de los detectores en CPU | 6 dic 2026 |
 | protobuf | 7.36.2 | BSD-3-Clause | https://github.com/protocolbuffers/protobuf | Dependencia de onnxruntime | 6 dic 2026 |
 | flatbuffers | 25.12.19 | Apache-2.0 | https://github.com/google/flatbuffers | Dependencia de onnxruntime | 6 dic 2026 |
+| openvino | 2026.5.0 | Apache-2.0 (comprobado en los metadatos del paquete; incluye `licensing/runtime-third-party-programs.txt`) | https://github.com/openvinotoolkit/openvino | Detector en la gráfica integrada de Intel, a la vez que el procesador (T-84, ADR 0007). Solo se usa el runtime | 8 dic 2026 |
+| openvino-telemetry | 2026.5.1 | Apache-2.0 | https://github.com/openvinotoolkit/telemetry | Dependencia obligatoria de openvino. Solo la usan sus herramientas de conversión, que la app no importa (un test lo comprueba): no se envía nada | 8 dic 2026 |
 
 ## Herramientas solo de desarrollo
 No se distribuyen con la aplicación. Además de las licencias permitidas, aquí se acepta **MPL-2.0** (decisión del 6 dic 2026, ver `CLAUDE.md`).

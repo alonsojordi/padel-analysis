@@ -9,19 +9,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Callable
 from pathlib import Path
 
-import cv2
-import numpy as np
 from pydantic import BaseModel, ConfigDict
 
+from padel.core.timing import Timings, maybe
 from padel.court.homography import Homography, court_mask
 from padel.players.appearance import LOOKS_VERSION, describe
+from padel.video.frames import VideoSource
 from padel.vision.bench import court_region
 from padel.vision.detector import Detection, Image, PlayerDetector, detect_tiled
 
 ProgressFn = Callable[[int, int], None]
+Windows = list[tuple[float, float]]
 DETECTIONS_DIR = "detections"
 MIN_SCORE = 0.3
 
@@ -36,14 +38,17 @@ class DetectSettings(BaseModel):
     player_fps: float
     chunk_seconds: int
     source_fps: int
-    proxy_digest: str
+    proxy_digest: str  # digest of the frames' source: the proxy, or the original since T-81
+    windows: str = ""  # digest of the play windows (T-82); empty = whole video
 
     def digest(self) -> str:
-        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()[:16]
+        # ``windows`` only enters when used, so chunks made before T-82 stay valid.
+        exclude = None if self.windows else {"windows"}
+        return hashlib.sha256(self.model_dump_json(exclude=exclude).encode()).hexdigest()[:16]
 
     def legacy_digest(self) -> str:
         """Digest of the first version, which also listed the colour descriptor version."""
-        data = self.model_dump()
+        data = self.model_dump(exclude={"windows"})
         data["appearance"] = "colour-v1"
         text = json.dumps(data, separators=(",", ":"))
         return hashlib.sha256(text.encode()).hexdigest()[:16]
@@ -100,70 +105,94 @@ def on_court(detections: list[Detection], mask: Image) -> list[Detection]:
     return kept
 
 
+def chunk_windows(
+    start: float, end: float, fps: float, windows: Windows | None
+) -> list[tuple[float, float]]:
+    """Parts of the chunk ``[start, end)`` to sample, aligned to the chunk's sample grid."""
+    if windows is None:
+        return [(start, end - start)] if end > start else []
+    out: list[tuple[float, float]] = []
+    for w_start, w_end in windows:
+        lo, hi = max(start, w_start), min(end, w_end)
+        if hi <= lo:
+            continue
+        lo = start + math.ceil(round((lo - start) * fps, 6)) / fps  # stay on the grid
+        if hi > lo:
+            out.append((lo, hi - lo))
+    return out
+
+
 def run_detect(
     match_dir: Path,
-    proxy: Path,
+    video: VideoSource,
     homography: Homography,
     detector: PlayerDetector,
     settings: DetectSettings,
     progress: ProgressFn | None = None,
+    *,
+    windows: Windows | None = None,
+    timings: Timings | None = None,
 ) -> int:
-    """Detect people on sampled frames; return how many chunks were (re)computed."""
+    """Detect people on sampled frames; return how many chunks were (re)computed.
+
+    With ``windows`` (T-82) only the frames inside them are analysed; chunks outside are written
+    empty so the stage still resumes and later stages see the gaps.
+    """
     out_dir = match_dir / DETECTIONS_DIR
     out_dir.mkdir(exist_ok=True)
-    cap = cv2.VideoCapture(str(proxy))
-    try:
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        mask = court_mask(homography, (width, height))
-        cx1, _, cx2, _ = court_region(mask)
-        region = (cx1, 0, cx2, height)
-        chunk_frames = settings.chunk_seconds * settings.source_fps
-        step = sample_step(settings.source_fps, settings.player_fps)
-        n_chunks = -(-total_frames // chunk_frames)
-        per_chunk = -(-chunk_frames // step)
-        done = 0
-        computed = 0
-        for index in range(n_chunks):
-            first = index * chunk_frames
-            last = min(first + chunk_frames, total_frames)
-            wanted = range(first, last, step)
-            if chunk_is_current(match_dir, index, settings):
-                refresh_looks(match_dir, index, cap, settings.source_fps)
-                done += len(wanted)
-                if progress:
-                    progress(done, n_chunks * per_chunk)
-                continue
-            cap.set(cv2.CAP_PROP_POS_FRAMES, first)
-            samples: list[Sample] = []
-            frame_no = first
-            for target in wanted:
-                while frame_no < target:
-                    if not cap.grab():
-                        break
-                    frame_no += 1
-                ok, frame = cap.read()
-                frame_no += 1
-                if not ok:
+    width, height = video.size
+    mask = court_mask(homography, (width, height))
+    cx1, _, cx2, _ = court_region(mask)
+    region = (cx1, 0, cx2, height)
+    fps = settings.player_fps
+    duration = video.duration
+    n_chunks = max(math.ceil(duration / settings.chunk_seconds), 1)
+    plans = []
+    for index in range(n_chunks):
+        start = index * settings.chunk_seconds
+        end = min(start + settings.chunk_seconds, duration)
+        parts = chunk_windows(start, end, fps, windows)
+        plans.append((index, parts, sum(math.ceil(length * fps - 1e-6) for _, length in parts)))
+    total = max(sum(p[2] for p in plans), 1)
+    done = 0
+    computed = 0
+    for index, parts, expected in plans:
+        if chunk_is_current(match_dir, index, settings):
+            with maybe(timings, "refresh_looks"):
+                refresh_looks(match_dir, index, video)
+            done += expected
+            if progress:
+                progress(done, total)
+            continue
+        samples: list[Sample] = []
+        for part_start, length in parts:
+            frames = iter(video.window(part_start, length, fps))
+            while True:
+                with maybe(timings, "leer_fotograma"):
+                    item = next(frames, None)
+                if item is None:
                     break
-                image = np.asarray(frame, dtype=np.uint8)
-                found = (
-                    detect_tiled(detector, image, region)
-                    if settings.tiled
-                    else detector.detect(image)
-                )
-                kept = on_court(found, mask)
+                t, image = item
+                if settings.tiled:
+                    found = detect_tiled(detector, image, region, timings=timings)
+                else:
+                    with maybe(timings, "mosaico_1"):
+                        found = detector.detect(image)
+                with maybe(timings, "filtro_pista"):
+                    kept = on_court(found, mask)
+                with maybe(timings, "color_ropa"):
+                    looks = [describe(image, (d.x1, d.y1, d.x2, d.y2)) for d in kept]
                 samples.append(
                     Sample(
-                        t=target / settings.source_fps,
+                        t=round(t, 4),
                         boxes=[(d.x1, d.y1, d.x2, d.y2, d.score) for d in kept],
-                        looks=[describe(image, (d.x1, d.y1, d.x2, d.y2)) for d in kept],
+                        looks=looks,
                     )
                 )
                 done += 1
                 if progress:
-                    progress(done, n_chunks * per_chunk)
+                    progress(min(done, total), total)
+        with maybe(timings, "escribir_bloque"):
             chunk = Chunk(
                 settings_digest=settings.digest(),
                 looks_version=LOOKS_VERSION,
@@ -173,10 +202,10 @@ def run_detect(
             tmp = chunk_path(match_dir, index).with_suffix(".part")
             tmp.write_text(chunk.model_dump_json(), encoding="utf-8")
             tmp.replace(chunk_path(match_dir, index))
-            computed += 1
-        return computed
-    finally:
-        cap.release()
+        computed += 1
+    if progress:
+        progress(total, total)
+    return computed
 
 
 def load_samples(match_dir: Path) -> list[Sample]:
@@ -187,7 +216,7 @@ def load_samples(match_dir: Path) -> list[Sample]:
     return samples
 
 
-def refresh_looks(match_dir: Path, index: int, cap: cv2.VideoCapture, source_fps: int) -> bool:
+def refresh_looks(match_dir: Path, index: int, video: VideoSource) -> bool:
     """Recompute only the clothing colours of a finished chunk if their version is old.
 
     Re-reading frames is much cheaper than detecting again, so a better descriptor does not
@@ -201,9 +230,7 @@ def refresh_looks(match_dir: Path, index: int, cap: cv2.VideoCapture, source_fps
     for sample in chunk.samples:
         looks: list[tuple[float, ...] | None] = []
         if sample.boxes:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, round(sample.t * source_fps))
-            ok, frame = cap.read()
-            image = np.asarray(frame, dtype=np.uint8) if ok else None
+            image = video.frame_at(sample.t)
             looks = [
                 describe(image, (b[0], b[1], b[2], b[3])) if image is not None else None
                 for b in sample.boxes

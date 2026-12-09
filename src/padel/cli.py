@@ -4,20 +4,23 @@ from __future__ import annotations
 
 import contextlib
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
 from padel import __version__
 from padel.cli_progress import progress_bar
 from padel.config import ConfigError, Settings, load_settings, missing_dirs
-from padel.core.match import MATCH_FILE, ingest, list_videos, load_match
+from padel.core.match import MATCH_FILE, MatchInfo, ingest, list_videos, load_match
 from padel.court.calibration import run_calibration
 from padel.court.homography import CalibrationError
 from padel.models.download import DownloadError, download, is_installed, model_path
 from padel.models.registry import REGISTRY, ModelSpec
 from padel.video.probe import ProbeError, ToolMissingError
 from padel.video.proxy import ProxyError, ProxySettings
+
+if TYPE_CHECKING:
+    from padel.video.frames import VideoSource
 
 PARTNER_ALIKE_DISTANCE = 0.3  # colour distance below which partners are told apart badly
 
@@ -78,6 +81,28 @@ def _settings_or_exit(config: Path | None) -> Settings:
         raise typer.Exit(code=1) from None
 
 
+def _video_or_exit(settings: Settings, match_dir: Path, info: MatchInfo) -> VideoSource:
+    """The original video (T-81) or, for old matches without it, the lightweight copy."""
+    from padel.core.match import source_video
+    from padel.video.frames import OriginalVideo, ProxyVideo
+
+    source = source_video(info, settings.paths.videos_dir)
+    if source is not None:
+        return OriginalVideo(source, info.source)
+    if info.proxy is not None and (match_dir / info.proxy.file).is_file():
+        return ProxyVideo(match_dir / info.proxy.file, info.proxy.digest)
+    typer.echo(
+        "No encuentro el vídeo original. Déjalo en la carpeta de vídeos o vuelve a importarlo.",
+        err=True,
+    )
+    raise typer.Exit(code=1)
+
+
+def _calibration_key(info: MatchInfo, video: VideoSource) -> str:
+    """Calibrations made on the old copy stay valid: same frames, same pixels."""
+    return info.proxy.digest if info.proxy is not None else video.digest()
+
+
 def _select(names: list[str] | None) -> list[ModelSpec]:
     if not names:
         return list(REGISTRY)
@@ -135,9 +160,15 @@ def ingest_command(
     name: Annotated[
         str | None, typer.Option("--nombre", help="Nombre del partido (por defecto, la fecha).")
     ] = None,
+    copy: Annotated[
+        bool,
+        typer.Option("--copia-ligera", hidden=True, help="Crea también la copia de 720p."),
+    ] = False,
     config: ConfigOption = None,
 ) -> None:
-    """Importa un vídeo: lee sus datos y crea una copia ligera para analizar."""
+    """Importa un vídeo: lee sus datos y extrae el sonido (el vídeo original no se copia)."""
+    from padel.points.audio import AUDIO_FILE, extract_audio
+
     settings = _settings_or_exit(config)
     if video is not None:
         videos = [video]
@@ -160,20 +191,25 @@ def ingest_command(
         typer.echo(f"{path.name}:")
 
         try:
-            with progress_bar("Creando copia ligera") as report:
+            with progress_bar("Importando" if not copy else "Creando copia ligera") as report:
                 info, created = ingest(
-                    path, work_dir, name=name, settings=proxy_settings, progress=report
+                    path,
+                    work_dir,
+                    name=name,
+                    settings=proxy_settings,
+                    progress=report,
+                    make_copy=copy,
                 )
+            wav = work_dir / info.name / AUDIO_FILE
+            if not wav.is_file():
+                with contextlib.suppress(OSError):
+                    extract_audio(path, wav)
         except (ToolMissingError, ProbeError, ProxyError, OSError) as exc:
             typer.echo(f"  Error: {exc}", err=True)
             failed = True
             continue
         state = "importado" if created else "ya estaba importado"
-        hdr = ", HDR convertido a color normal" if info.source.is_hdr else ""
-        typer.echo(
-            f"  {state} como '{info.name}' ({info.source.duration_s / 60:.1f} min, "
-            f"{info.proxy.height}p a {info.proxy.fps} fps{hdr})"
-        )
+        typer.echo(f"  {state} como '{info.name}' ({info.source.duration_s / 60:.1f} min)")
     if failed:
         raise typer.Exit(code=1)
 
@@ -215,13 +251,12 @@ def calibrate_command(
             typer.echo(f"{name}: no es un partido importado.", err=True)
             failed = True
             continue
+        video = _video_or_exit(settings, match_dir, info)
         try:
             if recompute:
                 from padel.court.calibration import recalibrate_from_clicks
 
-                outcome = recalibrate_from_clicks(
-                    match_dir, match_dir / info.proxy.file, info.proxy.digest
-                )
+                outcome = recalibrate_from_clicks(match_dir, video, _calibration_key(info, video))
                 typer.echo(f"{name}: {outcome.message}.")
                 if outcome.overlay is not None:
                     typer.echo(f"  Imagen: {outcome.overlay}")
@@ -229,8 +264,8 @@ def calibrate_command(
             with progress_bar("Calibrando pista") as report:
                 outcome = run_calibration(
                     match_dir,
-                    match_dir / info.proxy.file,
-                    info.proxy.digest,
+                    video,
+                    _calibration_key(info, video),
                     manual=manual,
                     force=again,
                     mark_points=mark_points,
@@ -289,6 +324,9 @@ def bench(
     if not models:
         typer.echo("No hay modelos en la carpeta de modelos (archivos .onnx).", err=True)
         raise typer.Exit(code=1)
+    if info.proxy is None:
+        typer.echo("El banco necesita la copia ligera: padel ingest --copia-ligera", err=True)
+        raise typer.Exit(code=1)
     with progress_bar("Probando detectores") as report:
         result = run_bench(
             match_dir,
@@ -327,7 +365,7 @@ def process(
     from padel.players.debug_video import write_debug_video
     from padel.players.detect_stage import DetectSettings, run_detect
     from padel.players.track_stage import run_track
-    from padel.vision.detector import open_detector
+    from padel.vision.detector import backend_name, open_detector
 
     settings = _settings_or_exit(config)
     match_dir = settings.paths.work_dir / match
@@ -340,21 +378,83 @@ def process(
     if not model_file.is_file():
         typer.echo("Falta el detector (rfdetr-nano.onnx). Ver scripts/export_rfdetr.py", err=True)
         raise typer.Exit(code=1)
+    import os
+    import platform
+    import time
+
+    from padel.core.match import source_video
+    from padel.core.timing import PROFILE_FILE, Timings
+    from padel.points.audio import AUDIO_FILE, extract_audio, load_hits
+    from padel.points.windows import covered, play_windows, windows_digest
+
+    started = time.perf_counter()
+    timings = Timings()
     proc = settings.processing
+    video = _video_or_exit(settings, match_dir, info)
+    windows = None
+    if proc.only_play:
+        with timings.measure("buscar_juego_audio"):
+            wav = match_dir / AUDIO_FILE
+            original = source_video(info, settings.paths.videos_dir)
+            if not wav.is_file() and original is not None:
+                with contextlib.suppress(OSError):
+                    extract_audio(original, wav)
+            if wav.is_file():
+                windows = play_windows(load_hits(wav), video.duration)
+        if windows is None:
+            typer.echo("Sin sonido: analizo el vídeo entero.")
+        else:
+            typer.echo(f"Analizo solo el juego: {covered(windows, video.duration):.0%} del vídeo.")
+    with timings.measure("abrir_detector"):
+        detector = open_detector(model_file, "rfdetr", proc.threads, proc.detector_backend)
+    detector.timings = timings
     detect_settings = DetectSettings(
         detector="rfdetr-nano",
         tiled=True,
         player_fps=proc.player_fps,
         chunk_seconds=proc.chunk_seconds,
-        source_fps=info.proxy.fps,
-        proxy_digest=info.proxy.digest,
+        source_fps=info.proxy.fps if info.proxy is not None else round(info.source.fps),
+        proxy_digest=video.digest(),
+        windows=windows_digest(windows) if windows is not None else "",
     )
-    proxy = match_dir / info.proxy.file
-    detector = open_detector(model_file, "rfdetr", proc.threads)
     with progress_bar("Buscando jugadores") as report:
-        run_detect(match_dir, proxy, calibration.homography, detector, detect_settings, report)
+        computed = run_detect(
+            match_dir,
+            video,
+            calibration.homography,
+            detector,
+            detect_settings,
+            report,
+            windows=windows,
+            timings=timings,
+        )
     overrides = {k: float(v) for k, v in (t.split("=", 1) for t in tune or [])}
-    tracks = run_track(match_dir, calibration.homography, overrides)
+    with timings.measure("seguimiento"):
+        tracks = run_track(match_dir, calibration.homography, overrides)
+    minutes = video.duration / 60
+    elapsed = time.perf_counter() - started
+    timings.save(
+        match_dir / PROFILE_FILE,
+        minutes,
+        {
+            "cpu": platform.processor(),
+            "nucleos_logicos": os.cpu_count(),
+            "fps": proc.player_fps,
+            "motor": backend_name(detector),
+            "lectura": type(video).__name__,
+            "solo_juego": windows is not None,
+            "fraccion_analizada": round(covered(windows, video.duration), 3)
+            if windows is not None
+            else 1.0,
+            "bloques_calculados": computed,
+            "total_s": round(elapsed, 1),
+            "total_min_por_min": round(elapsed / 60 / minutes, 3) if minutes else 0.0,
+        },
+    )
+    if computed:
+        typer.echo(
+            f"Tiempo: {elapsed / 60:.0f} min ({elapsed / 60 / minutes:.1f} min por minuto de vídeo)"
+        )
     typer.echo(f"Tramos de juego encontrados: {len(tracks.segments)}")
     for seg in tracks.segments:
         typer.echo(
@@ -383,7 +483,7 @@ def process(
     if debug_video:
         with progress_bar("Creando vídeo de depuración") as report:
             path = write_debug_video(
-                match_dir, proxy, tracks.result.frames, tracks.segments, info.proxy.fps, report
+                match_dir, video, tracks.result.frames, tracks.segments, report
             )
         typer.echo(f"Vídeo de depuración: {path}")
 
@@ -528,20 +628,25 @@ def report_cmd(
     """Crea report.html con los resultados del partido y un clip por punto (versión preliminar)."""
     import webbrowser
 
+    from padel.core.match import source_video
     from padel.points.segment import load_points
     from padel.report.html import write_report
     from padel.video.clips import ClipError, make_clips
-    from padel.video.proxy import PROXY_NAME
+    from padel.video.frames import clip_filter
+    from padel.video.proxy import PROXY_NAME, has_filter
 
     settings = _settings_or_exit(config)
     match_dir = settings.paths.work_dir / match
     info = load_match(match_dir)
     points = load_points(match_dir) if info else None
+    original = source_video(info, settings.paths.videos_dir) if info else None
     proxy = match_dir / PROXY_NAME
-    if clips and info is not None and points and proxy.is_file():
+    clip_source = original or (proxy if proxy.is_file() else None)
+    if clips and info is not None and points and clip_source is not None:
+        vf = clip_filter(info.source, zscale=has_filter("zscale")) if original else None
         try:
             with progress_bar("Creando clips de los puntos") as report:
-                make_clips(match_dir, proxy, points, info.source.duration_s, report)
+                make_clips(match_dir, clip_source, points, info.source.duration_s, report, vf)
         except (ClipError, ToolMissingError) as exc:
             typer.echo(f"{exc} Sigo sin clips.", err=True)
     path = write_report(match_dir, match) if info is not None else None
@@ -635,7 +740,7 @@ def regression_cmd(
         if info is None:
             typer.echo("Procesa antes el partido: padel process", err=True)
             raise typer.Exit(code=1)
-        path = export_truth(work / truth, work / truth / info.proxy.file, info.proxy.fps)
+        path = export_truth(work / truth, _video_or_exit(settings, work / truth, info))
         typer.echo(f"Escribe en la columna «person» quién es cada caja (mira las imágenes): {path}")
         return
     names = matches or sorted(
@@ -656,6 +761,8 @@ def regression_cmd(
             continue
         snapshots[name] = snap
         ident = f"{snap.identity_rate:.0%}" if snap.identity_rate is not None else "sin hoja"
+        if snap.identity_skipped:
+            ident += f" ({snap.identity_skipped} fotos fuera del juego analizado, no cuentan)"
         points = (
             f"{snap.points_matched}/{snap.points_reference}"
             if snap.points_reference is not None
@@ -724,7 +831,8 @@ def eval_cmd(
         typer.echo("Procesa antes el partido: padel process", err=True)
         raise typer.Exit(code=1)
     if sample:
-        path = export_samples(match_dir, match_dir / info.proxy.file, tracks, info.proxy.fps)
+        video = _video_or_exit(settings, match_dir, info)
+        path = export_samples(match_dir, video, tracks)
         typer.echo(f"Imágenes y plantilla en: {path.parent}")
         return
     csv_path = match_dir / CHECKS_FILE
