@@ -96,7 +96,7 @@ def main() -> None:
         "--partido", nargs=2, action="append", metavar=("VIDEO", "LABELS"), required=True
     )
     ap.add_argument("--horas", type=float, default=3.0)
-    ap.add_argument("--epocas", type=int, default=2)
+    ap.add_argument("--epocas", type=int, default=5)
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument(
         "--congelar",
@@ -276,7 +276,7 @@ def main() -> None:
             loss = loss_fn(model(x), y)
             loss.backward()
             optim.step()
-            total += float(loss)
+            total += float(loss.detach())
             steps_done += 1
             if count % 25 == 0:
                 left = (
