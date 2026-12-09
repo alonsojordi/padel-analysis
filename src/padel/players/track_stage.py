@@ -224,6 +224,7 @@ def tuning(overrides: dict[str, float] | None) -> Iterator[None]:
     """Temporarily change tracking constants (developer sweeps only)."""
     targets = {
         "BIG_BOX": lookmodel,
+        "COLOUR_SEEDS": sys.modules[__name__],
         "PAIR_NAMING": lookmodel,
         "ENSEMBLE": lookmodel,
         "STARTS": lookmodel,
@@ -297,7 +298,7 @@ def _run_track(match_dir: Path, homography: Homography) -> Tracks:
     """
     tracks = _attempt(match_dir, homography, 0)
     if tracks.report is not None and tracks.report.models_found:
-        for seed in range(1, COLOUR_SEEDS):
+        for seed in range(1, int(COLOUR_SEEDS)):
             other = _attempt(match_dir, homography, seed)
             if (
                 other.report is not None
