@@ -34,6 +34,7 @@ TYPICAL_MAX_S = 40.0
 MAX_HIT_GAP_S = 4.0  # silence that ends a point
 MIN_HITS = 3
 TAIL_S = 1.0  # the ball is still alive a moment after the last hit
+START_PAD_S = 0.0  # the serve starts a little before its first hit (toss, bounce)
 
 
 @dataclass(frozen=True)
@@ -95,7 +96,7 @@ def points_from_hits(pos: Positions, hits: FloatArray) -> list[Point]:
     for g in groups:
         if len(g) < MIN_HITS:
             continue
-        start, end = g[0], g[-1] + TAIL_S
+        start, end = max(g[0] - START_PAD_S, 0.0), g[-1] + TAIL_S
         length = end - start
         if length < MIN_POINT_S or length > MAX_POINT_S:
             continue
