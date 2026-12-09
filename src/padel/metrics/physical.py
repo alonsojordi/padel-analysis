@@ -195,30 +195,31 @@ def _count_sprints(speed: FloatArray, ok: BoolArray, step: float) -> int:
 
 
 def player_metrics(pos: Positions, i: int) -> PlayerMetrics:
-    speed, ok = _speeds(pos, i)
+    """Totals of one player. Distance adds both sides (far side approximate); top speed and
+    sprints use only the time the team defends the near end, where positions are reliable."""
     step = pos.step
     seconds = float(np.sum(~np.isnan(pos.x[i]))) * step
-    distance = float(np.sum(speed[ok] * np.diff(pos.t)[ok]))
     valid_y = pos.y[i][~np.isnan(pos.y[i])]
     away = np.abs(valid_y - NET_Y)
     n = max(len(valid_y), 1)
-    mean_speed = float(np.mean(speed[ok])) if ok.any() else 0.0
+    near = side_metrics(pos, i, False)
+    far = side_metrics(pos, i, True)
+    distance = sum(s.distance_m for s in (near, far) if s is not None)
     wspeed, wok = _window_speed(pos.x[i], pos.y[i], step)
-    fast = wspeed[wok & (wspeed <= MAX_SPEED_MPS)]
-    top = float(np.percentile(fast, 99)) if len(fast) else 0.0
+    near_only = wok & ~own_half_far(pos)[i] & ~np.isnan(pos.x[i])
     return PlayerMetrics(
         player_id=PLAYER_IDS[i],
         seconds=seconds,
         distance_m=distance,
-        mean_speed_mps=mean_speed,
-        top_speed_mps=top,
-        sprints=_count_sprints(wspeed, wok, step),
+        mean_speed_mps=distance / seconds if seconds else 0.0,
+        top_speed_mps=near.top_speed_mps or 0.0 if near is not None else 0.0,
+        sprints=_count_sprints(wspeed, near_only, step),
         net_pct=100.0 * float(np.sum(away < NET_ZONE_M)) / n,
         transition_pct=100.0 * float(np.sum((away >= NET_ZONE_M) & (away < TRANSITION_M))) / n,
         back_pct=100.0 * float(np.sum(away >= TRANSITION_M)) / n,
         far_half=bool(len(valid_y)) and float(np.mean(valid_y > FAR_PAIR_MIN_Y)) > 0.5,
-        near=side_metrics(pos, i, False),
-        far=side_metrics(pos, i, True),
+        near=near,
+        far=far,
     )
 
 
