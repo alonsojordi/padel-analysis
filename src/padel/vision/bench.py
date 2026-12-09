@@ -13,6 +13,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from padel.court.homography import Homography, court_mask
+from padel.video.frames import VideoSource
 from padel.vision.detector import (
     Detection,
     Image,
@@ -69,26 +70,21 @@ class BenchReport(BaseModel):
     results: list[VariantResult]
 
 
-def sample_frames(video: Path, count: int, progress: ProgressFn | None = None) -> list[Image]:
+def sample_frames(
+    video: VideoSource, count: int, progress: ProgressFn | None = None
+) -> list[Image]:
     """``count`` frames evenly spread over the video (seeking, so no full decode)."""
-    cap = cv2.VideoCapture(str(video))
-    try:
-        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        if total <= 0:
-            raise ValueError("no se pudo leer el vídeo")
-        count = min(count, total)
-        indices = np.linspace(total * 0.02, total * 0.98, count).astype(int)
-        frames: list[Image] = []
-        for n, index in enumerate(indices, start=1):
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int(index))
-            ok, frame = cap.read()
-            if ok:
-                frames.append(np.asarray(frame, dtype=np.uint8))
-            if progress:
-                progress(n, count)
-        return frames
-    finally:
-        cap.release()
+    if video.duration <= 0:
+        raise ValueError("no se pudo leer el vídeo")
+    times = np.linspace(video.duration * 0.02, video.duration * 0.98, count)
+    frames: list[Image] = []
+    for n, t in enumerate(times, start=1):
+        frame = video.frame_at(float(t))
+        if frame is not None:
+            frames.append(np.asarray(frame, dtype=np.uint8))
+        if progress:
+            progress(n, count)
+    return frames
 
 
 def court_region(mask: Image, pad: int = 10) -> tuple[int, int, int, int]:
@@ -218,7 +214,7 @@ def make_detector(model: BenchModel, threads: int) -> OnnxDetector:
 
 def run_bench(
     match_dir: Path,
-    proxy: Path,
+    video: VideoSource,
     homography: Homography,
     models: list[BenchModel],
     frame_count: int = 200,
@@ -227,7 +223,7 @@ def run_bench(
     progress: ProgressFn | None = None,
 ) -> BenchReport:
     """Benchmark every model; write ``bench/bench.json`` and a few annotated frames."""
-    frames = sample_frames(proxy, frame_count)
+    frames = sample_frames(video, frame_count)
     height, width = frames[0].shape[:2]
     mask = court_mask(homography, (width, height))
     out_dir = match_dir / BENCH_DIR

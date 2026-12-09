@@ -324,13 +324,11 @@ def bench(
     if not models:
         typer.echo("No hay modelos en la carpeta de modelos (archivos .onnx).", err=True)
         raise typer.Exit(code=1)
-    if info.proxy is None:
-        typer.echo("El banco necesita la copia ligera: padel ingest --copia-ligera", err=True)
-        raise typer.Exit(code=1)
+    video = _video_or_exit(settings, match_dir, info)
     with progress_bar("Probando detectores") as report:
         result = run_bench(
             match_dir,
-            match_dir / info.proxy.file,
+            video,
             calibration.homography,
             models,
             frame_count=frames,
@@ -678,14 +676,15 @@ def ball_cmd(
     """Experimento (iteración 7): sigue la bola en un tramo y prepara imágenes para comprobarlo."""
     from padel.ball.stage import BallMethodError, make_tracker, run_ball
     from padel.court.calibration import load_calibration
-    from padel.video.proxy import PROXY_NAME
 
     settings = _settings_or_exit(config)
     match_dir = settings.paths.work_dir / match
     calibration = load_calibration(match_dir)
-    if calibration is None:
+    info = load_match(match_dir)
+    if calibration is None or info is None:
         typer.echo("Calibra antes el partido.", err=True)
         raise typer.Exit(code=1)
+    video = _video_or_exit(settings, match_dir, info)
     try:
         tracker = make_tracker(metodo, settings.paths.models_dir)
     except BallMethodError as exc:
@@ -694,7 +693,8 @@ def ball_cmd(
     with progress_bar("Siguiendo la bola") as report:
         stats = run_ball(
             match_dir,
-            match_dir / PROXY_NAME,
+            video,
+            float(round(info.source.fps)) or 60.0,
             calibration.homography,
             desde,
             segundos,
