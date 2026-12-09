@@ -234,6 +234,8 @@ def tuning(overrides: dict[str, float] | None) -> Iterator[None]:
         "SEPARATION_M": tracklets,
         "MOTIONLESS_EXTENT_M": tracklets,
         "REFINE_ROUNDS": tracklets,
+        "POSITION_WEIGHT": tracklets,
+        "POSITION_TAU_S": tracklets,
         "LINK_BASE_M": tracklets,
         "COURT_MARGIN_M": sys.modules[__name__],
         "MIN_SEEN_FOR_PLAY": sys.modules[__name__],
