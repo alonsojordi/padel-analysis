@@ -212,3 +212,13 @@ Identidades según el banco (persona anotada por la ropa en ≈80 cajas por part
 | 1209 (1,7 m) | 70 % | 72 % | 90 % |
 
 Pasada de colores y seguimiento de los 4 partidos: 248 s (versión rápida sola: 381 s). Los puntos no cambian (1158: 4 de 9, 1209: 0 de 8).
+
+### Compañeros con ropa igual: pista de posición (9 dic 2026)
+Prueba con `padel identidad-sim` (se sustituyen los colores de cada pareja por su media). Acuerdo exacto con la referencia / cruzando compañeros:
+
+| Peso de posición | 1158 | 1210 |
+|---|---|---|
+| 0 (antes) | 16 % / 42 % | 0 % / 100 % |
+| 0,1 (elegido) | 60 % / 60 % | 51 % / 100 % |
+| 0,2 | 77 % / 77 % | 51 % / 100 % |
+Con ropa real, el banco con peso 0,1: 1158 98 %, 1140 96 %, 1210 86 % (88 %), 1209 90 %; con 0,2 baja el 1209 a 87 %.

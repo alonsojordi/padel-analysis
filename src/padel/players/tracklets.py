@@ -37,7 +37,7 @@ MOTIONLESS_MIN_S = 10.0
 MOTIONLESS_EXTENT_M = 0.6
 REFINE_ROUNDS = 4
 REFINE_MIN_LEN = 8
-POSITION_WEIGHT = 0.0  # tie-break by where each player was last seen (0 = colour only)
+POSITION_WEIGHT = 0.1  # tie-break by where each player was last seen (0 = colour only)
 POSITION_CAP_M = 10.0
 POSITION_TAU_S = 90.0  # the hint fades with the time since the player's nearest tracklet
 

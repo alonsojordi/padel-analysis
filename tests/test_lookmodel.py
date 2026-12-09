@@ -210,7 +210,7 @@ def test_position_prior_keeps_alike_partners_apart_between_points(
             samples.append((t, row))
             t += 0.2
         t += 6.0  # pause between points
-    monkeypatch.setattr(tracklets, "POSITION_WEIGHT", 0.4)
+    monkeypatch.setattr(tracklets, "POSITION_WEIGHT", 0.1)
     result = tracklets.track_with_models(samples, models)
     lefts = [
         p.x
