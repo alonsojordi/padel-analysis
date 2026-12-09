@@ -163,6 +163,12 @@ Detalle y decisiones en el ADR 0007. Tiempos en minutos de proceso por minuto de
 | **Total** | **≈ 5,9** | **2,68** | **1,42** |
 | **Partido de 90 min** | **≈ 8,9 h** | **≈ 4,0 h** | **≈ 2,1 h** |
 
+Banco de regresión a 10 fps con todo lo nuevo (identidades en juego, referencia entre paréntesis):
+1158 92 % (98), 1209 85 % (70), 1140 94 % (75), 1210 94 % (84); puntos sin cambios. Tiempos de
+2,1 a 2,7 min por minuto de vídeo. El 1158 baja 6 puntos (el límite era 2): 5 de las 7 fotos
+falladas son del jugador del fondo sin detectar y 2 son un cambio de identidad. Los otros tres
+partidos mejoran de 10 a 19 puntos. Pendiente del OK de Jordi para fusionar.
+
 Se elige 10 fps porque con 5 y 7 fps el partido 1158 pierde identidades en el banco de regresión
 (98 % → 86 % y 95 %; tabla en el ADR 0007). Decisión de Jordi: mejor precisión ahora y más
 velocidad con un ordenador o servidor más potente. Sin gráfica Intel (solo CPU) a 5 fps: 2,2 min

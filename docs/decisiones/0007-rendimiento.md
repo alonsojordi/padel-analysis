@@ -48,16 +48,20 @@ guarda `perfil.json` con el tiempo de cada etapa.
    el 8 dic con el método anterior a 10 fps). Las fotos de verdad que caen en calentamiento o pausas
    ya no se cuentan (ver decisión 7):
 
-   | Partido | Referencia | Solo seguimiento nuevo | 5 fps | 7 fps |
-   |---|---|---|---|---|
-   | 1158 | 98 % | 98 % | 86 % | 95 % |
-   | 1209 (cámara 1,7 m) | 70 % | 72 % | 92 % | 87 % |
-   | 1140 | 75 % | 96 % | 94 % | 91 % |
-   | 1210 | 84 % | 88 % | 88 % | 83 % |
-   | Minutos de proceso por minuto de vídeo | ≈ 5,9 | — | 1,2-1,6 | 1,4-2,1 |
+   | Partido | Referencia | Solo seguimiento nuevo | 5 fps | 7 fps | **10 fps (elegido)** |
+   |---|---|---|---|---|---|
+   | 1158 | 98 % | 98 % | 86 % | 95 % | **92 %** |
+   | 1209 (cámara 1,7 m) | 70 % | 72 % | 92 % | 87 % | **85 %** |
+   | 1140 | 75 % | 96 % | 94 % | 91 % | **94 %** |
+   | 1210 | 84 % | 88 % | 88 % | 83 % | **94 %** |
+   | Minutos de proceso por minuto de vídeo | ≈ 5,9 | — | 1,2-1,6 | 1,4-2,1 | **2,1-2,7** |
 
-   Los puntos no cambian en ningún caso. Con 5 y 7 fps el 1158 baja más de 2 puntos, que es el
-   límite del banco.
+   Los puntos no cambian en ningún caso. El 1158 baja más de 2 puntos, que es el límite del banco,
+   en las tres pruebas con detección nueva, también a 10 fps (98 → 92 %). De las 7 fotos falladas
+   a 10 fps, 5 son del jugador del fondo que no se detectó en ese momento (sin etiqueta) y solo 2
+   son un cambio de identidad: no es un problema de colores sino de una detección más. La
+   visibilidad de la pareja lejana en el 1158 es 58 % frente a 61 % antes. Los otros tres partidos
+   mejoran entre 10 y 19 puntos.
 
 ## Decisión
 1. **10 fps por defecto.** Jordi decidió (8 dic) que, si 7 fps bajaba algo, se quedaba en 10 fps:
@@ -81,6 +85,8 @@ guarda `perfil.json` con el tiempo de cada etapa.
    por Jordi el 8 dic.
 
 ## Consecuencias
+- **El banco bloquea por el 1158** (−6 puntos, límite 2). Se lleva a Jordi para que decida: los
+  otros tres partidos mejoran mucho y cada foto de verdad vale 1,2 puntos en este partido.
 - Un partido de 90 min pasa de ≈ 9 h a ≈ 4 h en este portátil (2,7 min por minuto de vídeo), sin
   copia previa ni espacio extra en disco. No cumple las 3 h; con 5 fps serían ≈ 2 h, a costa de
   identidades en algún partido.
