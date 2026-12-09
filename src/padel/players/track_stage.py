@@ -13,6 +13,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from padel.court.homography import Homography
+from padel.court.stabilise import CameraMotion, load_motion
 from padel.players import identity, lookmodel, tracklets
 from padel.players.anchors import forced_owners, load_anchors
 from padel.players.appearance import Look, distance
@@ -71,11 +72,15 @@ class Tracks(BaseModel):
     report: TrackReport | None = None
 
 
-def candidates_for(sample: Sample, homography: Homography) -> list[Candidate]:
-    """Court position of each detection's feet."""
+def candidates_for(
+    sample: Sample, homography: Homography, motion: CameraMotion | None = None
+) -> list[Candidate]:
+    """Court position of each detection's feet (corrected for camera drift if measured)."""
     if not sample.boxes:
         return []
     feet = [((b[0] + b[2]) / 2, b[3]) for b in sample.boxes]
+    if motion is not None:
+        feet = [(float(x), float(y)) for x, y in motion.correct(sample.t, np.array(feet))]
     court = homography.to_court(feet)
     looks = sample.looks or [None] * len(sample.boxes)
     return [
@@ -269,7 +274,8 @@ def prepare_timeline(
 ) -> tuple[list[tuple[float, list[Candidate]]], dict[str, Look] | None]:
     """Candidates per sample without fixed objects or non-players, and the colour models."""
     samples = load_samples(match_dir)
-    per_sample = [candidates_for(s, homography) for s in samples]
+    motion = load_motion(match_dir)
+    per_sample = [candidates_for(s, homography, motion) for s in samples]
     coarse = static_cells(per_sample)
     fine = static_cells(per_sample, FINE_CELL_M, FINE_FRACTION, FINE_SPREAD_M)
     cleaned = [

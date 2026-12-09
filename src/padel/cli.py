@@ -486,6 +486,38 @@ def process(
         typer.echo(f"Vídeo de depuración: {path}")
 
 
+@app.command("estabilizar")
+def stabilise_cmd(
+    match: Annotated[str, typer.Argument(help="Partido importado.")],
+    reference: Annotated[
+        float,
+        typer.Option(
+            "--referencia",
+            help="Segundo en que la cámara está como cuando se calibró (p. ej. el final).",
+        ),
+    ],
+    config: ConfigOption = None,
+) -> None:
+    """Mide cuánto se ha movido la cámara durante el vídeo, para corregirlo al seguir jugadores."""
+    from padel.court.stabilise import drift_summary, estimate_motion, save_motion
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    if info is None:
+        typer.echo("Importa antes el partido: padel ingest", err=True)
+        raise typer.Exit(code=1)
+    video = _video_or_exit(settings, match_dir, info)
+    with progress_bar("Midiendo el movimiento de la cámara") as report:
+        motion = estimate_motion(video, reference, progress=report)
+    save_motion(match_dir, motion)
+    shift, zoom = drift_summary(motion)
+    typer.echo(
+        f"Medido en {len(motion.keys)} momentos: movimiento máximo {shift:.0f} px, "
+        f"cambio de zoom máximo {zoom:.1%}. Guardado: camera_motion.json"
+    )
+
+
 @app.command("quien")
 def who_is_who_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],
