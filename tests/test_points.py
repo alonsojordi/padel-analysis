@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from padel.metrics.positions import Positions
 from padel.points.segment import find_points
@@ -65,3 +66,17 @@ def test_score_points() -> None:
     score = score_points(found, [(11.0, 21.5), (50.0, 60.0)])
     assert (score.reference, score.detected, score.matched) == (2, 2, 1)
     assert score.recall == 0.5 and score.precision == 0.5
+
+
+def test_hit_events_drop_long_loud_sounds(monkeypatch: pytest.MonkeyPatch) -> None:
+    from padel.points import audio
+
+    rate = 16000
+    rng = np.random.default_rng(0)
+    x = rng.normal(0, 0.001, rate * 6)
+    x[rate : rate + 40] += rng.normal(0, 0.5, 40)  # click: a few ms
+    x[3 * rate : 3 * rate + 4000] += rng.normal(0, 0.5, 4000)  # long noise burst: 0.25 s
+    assert audio.hit_times(x, rate).size == 2
+    monkeypatch.setattr(audio, "MAX_HIT_WIDTH_S", 0.1)
+    times = audio.hit_times(x, rate)
+    assert times.size == 1 and abs(times[0] - 1.0) < 0.1

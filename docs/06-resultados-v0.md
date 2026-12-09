@@ -192,3 +192,11 @@ tiempo de detección. No se adopta.
 | 2026-12-08_1209 (cámara 1,7 m) | 70 % | 0 de 7 | 643, 744, 860, 1037 |
 
 Repetir el seguimiento (`--procesar`) da exactamente las mismas cifras. Regla: un cambio se bloquea si las identidades bajan más de 2 puntos o los puntos más de 1 en cualquier partido.
+
+## Puntos con la cámara de 1,7 m: diagnóstico (8 dic 2026)
+Referencia: 9 puntos del 1158 y 8 del 1209 (`points_truth.csv`). Resultado actual: 4 de 9 y 0 de 8.
+
+- En el 1158 el inicio de cada punto coincide con el primer golpe y el final con el último golpe + 1 s; los fallos son pausas de más de 4 s dentro de un punto, que lo parten, o golpes sueltos antes y después.
+- En el 1209 el audio no falla por oír poco sino por oír demasiado: entre puntos hay «golpes» casi tan frecuentes como en el juego (0,7-1 por segundo frente a 0,5-0,8 dentro del punto), muchos largos (0,3-0,4 s) y graves, propios de cristal, botes y otras pistas, y entre el 50 y el 90 % de la energía está en la banda de la voz. Esos sonidos rellenan los silencios que separan puntos y los puntos 5 y 6 se unen.
+- Barrido (`scripts/points_sweep.py`): descartar golpes demasiado largos (0,1-0,2 s), demasiado débiles (8-12 veces el fondo) y cambiar el hueco que corta un punto (4-6 s). Ninguna combinación pasa de 4 puntos acertados entre los dos partidos (referencia: 4); las más estrictas bajan a 0-2. **Ningún ajuste simple mejora, no se aplica ninguno.**
+- Conclusión: con el audio solo no basta con esta cámara y este entorno. Siguientes caminos: usar el movimiento de los jugadores y sus posiciones (saque desde detrás de la línea, pareja en posición de resto) junto al audio, o la bola (TrackNetV3) dentro de los tramos de juego. Hace falta más referencia (hojas de puntos de 1140 y 1210) para no ajustar a solo dos partidos.

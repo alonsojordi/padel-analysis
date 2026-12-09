@@ -23,6 +23,8 @@ SAMPLE_RATE = 16_000
 FRAME_S = 0.02
 HIT_FACTOR = 5.0  # a hit is this many times louder (sharp-sound energy) than the usual background
 MIN_HIT_GAP_S = 0.25  # one hit makes several close peaks
+MAX_HIT_WIDTH_S = 99.0  # a racket hit is short; longer loud sounds are walls, bounces, noise
+MIN_STRENGTH = 0.0  # weakest accepted hit, in multiples of the background (>= HIT_FACTOR)
 
 
 def extract_audio(source: Path, out: Path) -> Path:
@@ -57,22 +59,40 @@ def sharp_energy(samples: FloatArray, rate: int) -> FloatArray:
 
 def hit_times(samples: FloatArray, rate: int) -> FloatArray:
     """Times (s) of the hits found in the audio."""
+    return hit_events(samples, rate)[0]
+
+
+def hit_events(samples: FloatArray, rate: int) -> tuple[FloatArray, FloatArray, FloatArray]:
+    """Hit times, how long each stays above the threshold (s) and its strength (x background)."""
+    empty = np.zeros(0)
     energy = sharp_energy(samples, rate)
     if len(energy) < 3:
-        return np.zeros(0)
+        return empty, empty, empty
     floor = float(np.median(energy))
     if floor <= 0.0:
-        return np.zeros(0)
+        return empty, empty, empty
     thr = HIT_FACTOR * floor
     peaks = np.flatnonzero(
         (energy[1:-1] > thr) & (energy[1:-1] >= energy[:-2]) & (energy[1:-1] > energy[2:])
     )
-    times = (peaks + 1) * FRAME_S
-    kept: list[float] = []
-    for t in times:
-        if not kept or t - kept[-1] >= MIN_HIT_GAP_S:
-            kept.append(float(t))
-    return np.asarray(kept, dtype=np.float64)
+    kept: list[int] = []
+    for k in (int(v) + 1 for v in peaks):
+        if not kept or (k - kept[-1]) * FRAME_S >= MIN_HIT_GAP_S:
+            kept.append(int(k))
+    times, widths, strengths = [], [], []
+    for k in kept:
+        lo = hi = k
+        while lo > 0 and energy[lo - 1] > thr:
+            lo -= 1
+        while hi < len(energy) - 1 and energy[hi + 1] > thr:
+            hi += 1
+        width = (hi - lo + 1) * FRAME_S
+        strength = float(energy[k] / floor)
+        if width <= MAX_HIT_WIDTH_S and strength >= MIN_STRENGTH:
+            times.append(k * FRAME_S)
+            widths.append(width)
+            strengths.append(strength)
+    return np.asarray(times), np.asarray(widths), np.asarray(strengths)
 
 
 def load_hits(wav: Path) -> FloatArray:
