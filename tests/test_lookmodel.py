@@ -188,3 +188,34 @@ def test_ensemble_finds_the_same_four_players(monkeypatch: pytest.MonkeyPatch) -
     for n, pid in enumerate(("J1", "J2", "J3", "J4")):
         assert distance(models[pid], look(n)) < 0.1
     assert all(distance(m, look(7)) > 0.5 for m in models.values())
+
+
+def test_position_prior_keeps_alike_partners_apart_between_points(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Partners in identical clothes: J1 stays on one side at every point."""
+    from padel.players import tracklets
+
+    same = look(0)
+    models = {"J1": same, "J2": same, "J3": look(2), "J4": look(3)}
+    samples = []
+    t = 0.0
+    for point in range(4):
+        for k in range(40):
+            # right partner leaves the frame early in odd points so lengths differ
+            right_here = point % 2 == 0 or k < 20
+            row = [cand(2.5, 4.0, 0), cand(2.5, 16.0, 2), cand(7.5, 16.0, 3)]
+            if right_here:
+                row.insert(0, cand(7.5, 4.0, 0))
+            samples.append((t, row))
+            t += 0.2
+        t += 6.0  # pause between points
+    monkeypatch.setattr(tracklets, "POSITION_WEIGHT", 0.1)
+    result = tracklets.track_with_models(samples, models)
+    lefts = [
+        p.x
+        for f in result.frames
+        for p in f.players
+        if p.player_id == "J1" and p.state == "seen" and p.x is not None
+    ]
+    assert lefts and (all(x < 5 for x in lefts) or all(x > 5 for x in lefts))  # one side only

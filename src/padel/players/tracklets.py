@@ -37,6 +37,9 @@ MOTIONLESS_MIN_S = 10.0
 MOTIONLESS_EXTENT_M = 0.6
 REFINE_ROUNDS = 4
 REFINE_MIN_LEN = 8
+POSITION_WEIGHT = 0.1  # tie-break by where each player was last seen (0 = colour only)
+POSITION_CAP_M = 10.0
+POSITION_TAU_S = 90.0  # the hint fades with the time since the player's nearest tracklet
 
 
 @dataclass
@@ -178,7 +181,13 @@ def assign_identities(tracklets: list[Tracklet], models: dict[str, Look]) -> dic
         look = trk.mean_look()
         if look is None or is_motionless(trk):
             continue
-        ranked = sorted(PLAYER_IDS, key=lambda pid: distance(models[pid], look))
+        ranked = sorted(
+            PLAYER_IDS,
+            key=lambda pid: (
+                distance(models[pid], look)
+                + _position_cost(trk, [tracklets[o] for o in taken[pid]])
+            ),
+        )
         for pid in ranked:
             if distance(models[pid], look) > ACCEPT:
                 break
@@ -190,6 +199,34 @@ def assign_identities(tracklets: list[Tracklet], models: dict[str, Look]) -> dic
                 result[k] = pid
                 break
     return result
+
+
+def _position_cost(trk: Tracklet, others: list[Tracklet]) -> float:
+    """Small extra cost for a player whose nearest tracklet in time ended far from this one.
+
+    Players start each point from the same place most of the time, so between two partners
+    who dress alike the colour cannot decide, but where each one was last seen can.
+    """
+    if not POSITION_WEIGHT or not others:
+        return 0.0
+    best_gap = math.inf
+    best_d = 0.0
+    for o in others:
+        if o.end <= trk.start:
+            gap = trk.start - o.end
+            a, b = o.members[-1][1], trk.members[0][1]
+        elif trk.end <= o.start:
+            gap = o.start - trk.end
+            a, b = trk.members[-1][1], o.members[0][1]
+        else:
+            continue
+        if gap < best_gap:
+            best_gap, best_d = gap, math.hypot(a.x - b.x, a.y - b.y)
+    if math.isinf(best_gap):
+        return 0.0
+    return (
+        POSITION_WEIGHT * min(best_d / POSITION_CAP_M, 1.0) * math.exp(-best_gap / POSITION_TAU_S)
+    )
 
 
 def track_with_models(
