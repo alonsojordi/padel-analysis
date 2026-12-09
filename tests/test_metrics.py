@@ -143,3 +143,35 @@ def test_far_distance_ignores_jitter() -> None:
         pos.y[i] = 15.0 + rng.normal(0, 0.3, n)
     far = compute_metrics(pos).players[2].far
     assert far is not None and far.distance_m < 25.0  # raw step-by-step would add up to ~200 m
+
+
+def test_nothing_counts_before_the_match_starts() -> None:
+    from padel.core.start import parse_time
+
+    assert parse_time("6:50") == 410.0
+    assert parse_time("1:06:50") == 4010.0
+    assert parse_time("90") == 90.0
+
+
+def test_build_positions_ignores_the_warm_up() -> None:
+    from padel.metrics.positions import build_positions
+    from padel.players.identity import Frame, PlayerState, TrackResult
+    from padel.players.track_stage import Segment, Tracks
+
+    frames = [
+        Frame(
+            t=k * 1.0,
+            players=[
+                PlayerState(player_id=pid, state="seen", x=2.0 + k * 0.1, y=5.0)
+                for pid in ("J1", "J2", "J3", "J4")
+            ],
+        )
+        for k in range(20)
+    ]
+    tracks = Tracks(
+        result=TrackResult(frames=frames, identity_breaks=[]),
+        segments=[Segment(start=0.0, end=19.0, seen_fraction=1.0, doubtful_fraction=0.0)],
+    )
+    pos = build_positions(tracks, play_from=10.0)
+    assert not pos.play[pos.t < 10.0].any() and pos.play[pos.t >= 10.0].all()
+    assert np.isnan(pos.x[:, pos.t < 10.0]).all()

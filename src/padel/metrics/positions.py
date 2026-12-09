@@ -123,8 +123,8 @@ def clean_series(t: FloatArray, x: FloatArray, y: FloatArray) -> tuple[FloatArra
     return sx, sy
 
 
-def build_positions(tracks: Tracks) -> Positions:
-    """Cleaned positions of J1-J4 over the whole match."""
+def build_positions(tracks: Tracks, play_from: float = 0.0) -> Positions:
+    """Cleaned positions of J1-J4 over the match (nothing counts before ``play_from``)."""
     frames = tracks.result.frames
     t = np.asarray([f.t for f in frames], dtype=np.float64)
     x = np.full((len(PLAYER_IDS), len(t)), np.nan)
@@ -137,6 +137,7 @@ def build_positions(tracks: Tracks) -> Positions:
     play = np.zeros(len(t), dtype=bool)
     for seg in tracks.segments:
         play |= (t >= seg.start) & (t <= seg.end)
+    play &= t >= play_from
     for i in range(len(PLAYER_IDS)):
         x[i], y[i] = clean_series(t, x[i], y[i])
     x[:, ~play] = np.nan
