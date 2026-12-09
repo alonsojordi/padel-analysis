@@ -25,7 +25,7 @@ ITERATIONS = 25
 
 Entry = tuple[int, Candidate]  # (sample index, candidate)
 BIG_BOX = 0.0  # "big" = box height of at least this share of the 90th percentile (0 = all)
-ENSEMBLE = 0.0  # 1: try many groupings and keep the best separated one
+ENSEMBLE = 1.0  # 1: try many groupings and keep the best separated one (ADR 0006)
 THRESHOLDS = (0.0, 0.2, 0.3, 0.4, 0.5)
 STARTS = 8
 PAIR_NAMING = 0.0  # 1: name by pair of first appearance when arrivals differ; 0: by position

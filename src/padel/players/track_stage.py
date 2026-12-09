@@ -33,7 +33,7 @@ STATIC_MAX_SPREAD_M = 99.0  # any spread: a 1 m cell this busy is not a player
 FINE_CELL_M = 0.5  # second, finer pass for objects that flicker in and out of detection
 FINE_FRACTION = 0.08
 FINE_SPREAD_M = 0.08
-COLOUR_SEEDS = 8  # colour groupings tried; the most coherent is kept (ADR 0007)
+COLOUR_SEEDS = 1  # outer attempts; the grouping ensemble already tries 8 starts (ADR 0006)
 STATIC_FRACTION = 0.2  # a 1 m cell occupied in this share of all samples is a spectator
 
 
