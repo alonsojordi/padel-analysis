@@ -1,4 +1,4 @@
-# ADR 0009 — Bola: plan de ajuste fino de TrackNetV3 (propuesto)
+# ADR 0009 — Bola: plan de ajuste fino de TrackNetV3
 
 Fecha: 9 dic 2026 · Estado: **aceptado** (opciones 1-2 ejecutadas; resultados en docs/06)
 
