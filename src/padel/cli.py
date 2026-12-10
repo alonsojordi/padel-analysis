@@ -885,6 +885,33 @@ def report_cmd(
         webbrowser.open(path.as_uri())
 
 
+@app.command("informe-completo")
+def full_report_cmd(
+    nombre: Annotated[str, typer.Argument(help="Nombre de la carpeta del informe.")],
+    partes: Annotated[list[str], typer.Argument(help="Partidos procesados, en orden.")],
+    config: ConfigOption = None,
+    open_browser: Annotated[
+        bool, typer.Option("--abrir/--no-abrir", help="Abrir al terminar.")
+    ] = True,
+) -> None:
+    """Informe de un partido completo grabado en varias partes (necesita padel metrics y points)."""
+    import webbrowser
+
+    from padel.report.match_report import build_full_report
+
+    settings = _settings_or_exit(config)
+    work = settings.paths.work_dir
+    labels = [f"Parte {k}" for k in range(1, len(partes) + 1)]
+    try:
+        path = build_full_report(work / nombre, nombre, [work / p for p in partes], labels)
+    except FileNotFoundError as exc:
+        typer.echo(f"Falta calcular las métricas de {exc}: padel metrics", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Informe: {path}")
+    if open_browser:
+        webbrowser.open(path.as_uri())
+
+
 @app.command("bola", hidden=True)
 def ball_cmd(
     match: Annotated[str, typer.Argument(help="Partido calibrado.")],

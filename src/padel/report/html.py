@@ -166,7 +166,12 @@ def _points_table(points: list[Point], clips_dir: Path | None) -> str:
 
 
 def render_report(
-    name: str, metrics: MatchMetrics, points: list[Point] | None, match_dir: Path
+    name: str,
+    metrics: MatchMetrics,
+    points: list[Point] | None,
+    match_dir: Path,
+    extra_html: str = "",
+    show_points_table: bool = True,
 ) -> str:
     """Build the full HTML text. Pure apart from reading the heat map images."""
     pts = points or []
@@ -188,6 +193,11 @@ def render_report(
     pairs = "".join(_pair_card(match_dir, q, names) for q in metrics.pairs)
     players = "".join(_player_card(match_dir, p, metrics.players, names) for p in metrics.players)
     pairs_section = f'<h2>Por pareja</h2><div class="grid">{pairs}</div>' if pairs else ""
+    points_section = (
+        f"<h2>Puntos del partido</h2>{_points_table(pts, match_dir / CLIPS_DIR)}"
+        if show_points_table
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -205,6 +215,7 @@ en el mismo sitio.</p>
 {pairs_section}
 <h2>Por jugador</h2><div class="grid">{players}</div>
 <p class="note">* Estos dos datos pueden salir inflados todavía.</p>
+{extra_html}
 <h2>¿Qué significa cada dato?</h2>
 <details><summary>Ver explicaciones</summary><ul>
 <li><b>Distancia:</b> metros que ha recorrido el jugador mientras se jugaba.</li>
@@ -216,7 +227,7 @@ a la red.</li>
 <li><b>Mapa de calor:</b> cuanto más rojo, más tiempo ha estado el jugador en ese sitio.</li>
 <li><b>Fiabilidad de un punto:</b> lo seguro que está el programa de que ese punto es real.</li>
 </ul></details>
-<h2>Puntos del partido</h2>{_points_table(pts, match_dir / CLIPS_DIR)}
+{points_section}
 </main><script>{_JS}</script></body></html>
 """
 
