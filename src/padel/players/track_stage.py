@@ -16,12 +16,18 @@ from padel.core.start import load_start
 from padel.court.homography import Homography
 from padel.court.stabilise import CameraMotion, load_motion
 from padel.players import identity, lookmodel, tracklets
-from padel.players.anchors import forced_owners, load_anchors, models_from_anchors
+from padel.players.anchors import (
+    forced_owners,
+    load_anchors,
+    load_models,
+    models_from_anchors,
+    save_models,
+)
 from padel.players.appearance import Look, distance
 from padel.players.detect_stage import Sample, load_samples
 from padel.players.identity import PLAYER_IDS, Candidate, Frame, TrackResult, track_players
 from padel.players.lookmodel import build_look_models
-from padel.players.tracklets import Tracklet, track_with_models
+from padel.players.tracklets import Tracklet, build_tracklets, track_with_models
 
 TRACKS_FILE = "tracks.json"
 SEGMENTS_FILE = "segments.json"
@@ -287,7 +293,14 @@ def prepare_timeline(
     if start > 0:  # the warm-up is not the match: no colours are learned from it
         cleaned = [[] if s.t < start else cands for s, cands in zip(samples, cleaned, strict=True)]
     anchors = load_anchors(match_dir)
-    models = models_from_anchors([s.t for s in samples], cleaned, anchors) if anchors else None
+    models = None
+    if anchors:
+        timeline_all = [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)]
+        models = models_from_anchors(build_tracklets(timeline_all), anchors)
+        if models is not None:
+            save_models(match_dir, models)
+    if models is None:
+        models = load_models(match_dir)  # colours copied from another part of the same match
     if models is None:
         models = build_look_models(cleaned, seed=seed)
     timeline = [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)]
@@ -306,7 +319,7 @@ def _attempt(match_dir: Path, homography: Homography, seed: int) -> Tracks:
         return forced_owners(trks, anchors)
 
     result = (
-        track_with_models(accepted, models, forced_for if anchors else None)
+        track_with_models(accepted, models, forced_for if anchors else None, refine=not anchors)
         if models
         else track_players(accepted)
     )

@@ -548,6 +548,42 @@ def start_cmd(
     typer.echo(f"El partido empieza en {seconds:.0f} s. Repite: padel metrics y padel points.")
 
 
+@app.command("colores")
+def copy_colours_cmd(
+    match: Annotated[str, typer.Argument(help="Partido que aprende los colores.")],
+    source: Annotated[
+        str, typer.Option("--de", help="Otra parte del mismo partido, ya confirmada con quien.")
+    ],
+    config: ConfigOption = None,
+) -> None:
+    """Usa los colores ya aprendidos en otra parte del mismo partido (misma ropa, mismos J)."""
+    import shutil
+
+    from padel.court.calibration import load_calibration
+    from padel.players.anchors import LOOKS_FILE
+    from padel.players.track_stage import run_track
+
+    settings = _settings_or_exit(config)
+    work = settings.paths.work_dir
+    origin = work / source / LOOKS_FILE
+    if not origin.is_file():
+        typer.echo(
+            f"{source} no tiene colores guardados: confirma antes con padel quien.", err=True
+        )
+        raise typer.Exit(code=1)
+    info = load_match(work / match)
+    calibration = load_calibration(work / match) if info else None
+    if info is None or calibration is None:
+        typer.echo("Procesa antes el partido: padel process", err=True)
+        raise typer.Exit(code=1)
+    shutil.copyfile(origin, work / match / LOOKS_FILE)
+    with progress_bar("Recalculando identidades") as report:
+        report(0, 1)
+        run_track(work / match, calibration.homography)
+        report(1, 1)
+    typer.echo("Hecho: identidades recalculadas con los colores de la otra parte.")
+
+
 @app.command("quien")
 def who_is_who_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],
@@ -575,6 +611,7 @@ def who_is_who_cmd(
     from padel.players.anchors import (
         ANCHOR_DIR,
         ANCHORS_FILE,
+        LOOKS_FILE,
         anchor_from_answer,
         choose_anchor_frames,
         export_anchor_images,
@@ -594,6 +631,7 @@ def who_is_who_cmd(
         raise typer.Exit(code=1)
     if reset:
         (match_dir / ANCHORS_FILE).unlink(missing_ok=True)
+        (match_dir / LOOKS_FILE).unlink(missing_ok=True)
         for old in (match_dir / ANCHOR_DIR).glob("quien_*.jpg"):
             old.unlink()
         run_track(match_dir, calibration.homography)

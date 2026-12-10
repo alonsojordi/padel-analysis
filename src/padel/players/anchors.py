@@ -19,7 +19,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from padel.players.appearance import Look, mean_look
-from padel.players.identity import PLAYER_IDS, Candidate, Frame, PlayerState
+from padel.players.identity import PLAYER_IDS, Frame, PlayerState
 from padel.players.tracklets import Tracklet
 from padel.video.frames import VideoSource
 from padel.vision.detector import Image
@@ -167,27 +167,34 @@ def forced_owners(tracklets: list[Tracklet], anchors: list[Anchor]) -> dict[int,
     return forced
 
 
-def models_from_anchors(
-    times: list[float], candidates: list[list[Candidate]], anchors: list[Anchor]
-) -> dict[str, Look] | None:
-    """Colour model of each player from the people the user named in the pictures.
+def models_from_anchors(tracklets: list[Tracklet], anchors: list[Anchor]) -> dict[str, Look] | None:
+    """Colour model of each player from the whole stretch of the people named in the pictures.
 
-    Used when the program's own grouping of clothing colours is not reliable. Needs every player
-    named at least once; otherwise ``None`` and the automatic models stay.
+    The person named in a picture is followed for as long as the tracking holds (it is cut when
+    two people come close), so every player gets many looks, not just one instant. Used when the
+    program's own grouping of clothing colours is not reliable. Needs every player named at least
+    once; otherwise ``None`` and the automatic models stay.
     """
+    forced = forced_owners(tracklets, anchors)
     looks: dict[str, list[Look]] = {pid: [] for pid in PLAYER_IDS}
-    for anchor in anchors:
-        k = int(np.argmin(np.abs(np.asarray(times) - anchor.t))) if times else -1
-        if k < 0 or abs(times[k] - anchor.t) > MATCH_TIME_S:
-            continue
-        for ap in anchor.players:
-            near = [
-                (math.hypot(c.x - ap.x, c.y - ap.y), c) for c in candidates[k] if c.look is not None
-            ]
-            if near and min(near, key=lambda d: d[0])[0] <= MATCH_DIST_M:
-                best = min(near, key=lambda d: d[0])[1]
-                if best.look is not None:
-                    looks[ap.player_id].append(best.look)
+    for k, pid in forced.items():
+        looks[pid].extend(c.look for _, c in tracklets[k].members if c.look is not None)
     if any(not v for v in looks.values()):
         return None
     return {pid: mean_look(v) for pid, v in looks.items()}
+
+
+LOOKS_FILE = "look_models.json"
+
+
+def save_models(match_dir: Path, models: dict[str, Look]) -> None:
+    path = match_dir / LOOKS_FILE
+    path.write_text(json.dumps({k: list(v) for k, v in models.items()}), encoding="utf-8")
+
+
+def load_models(match_dir: Path) -> dict[str, Look] | None:
+    path = match_dir / LOOKS_FILE
+    if not path.is_file():
+        return None
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return {k: tuple(v) for k, v in raw.items()}

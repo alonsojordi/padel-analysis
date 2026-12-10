@@ -250,10 +250,12 @@ def track_with_models(
     samples: Sequence[tuple[float, Sequence[Candidate]]],
     models: dict[str, Look],
     forced_for: Callable[[list[Tracklet]], dict[int, str]] | None = None,
+    refine: bool = True,
 ) -> TrackResult:
     """Identities for every sample from tracklets and the players' colour models."""
     tracklets = build_tracklets(samples)
-    models = refine_models(tracklets, models)
+    if refine:  # colours the user named are not re-learned from the program's own labels
+        models = refine_models(tracklets, models)
     owner = assign_identities(tracklets, models, forced_for(tracklets) if forced_for else None)
     return frames_from_owner(samples, tracklets, owner, models)
 
