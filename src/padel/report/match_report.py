@@ -130,20 +130,6 @@ def point_notes(parts: list[Part]) -> list[str]:
     ]
 
 
-def side_notes(total: MatchMetrics, names: dict[str, str]) -> list[str]:
-    """Where each player is when his team defends each end of the court."""
-    out: list[str] = []
-    for p in total.players:
-        if p.near is None or p.far is None:
-            continue
-        who = _name(names, p.player_id)
-        d = p.near.net_pct - p.far.net_pct
-        if abs(d) >= CHANGE_PCT:
-            side = "el lado de la cámara" if d > 0 else "el lado lejano"
-            out.append(f"{who} sube más a la red cuando su pareja defiende {side}.")
-    return out
-
-
 def player_advice(p: PlayerMetrics, names: dict[str, str]) -> list[str]:
     """Practical tips from positioning only (no winners yet)."""
     tips: list[str] = []
@@ -200,7 +186,6 @@ def extra_sections(parts: list[Part], total: MatchMetrics, names: dict[str, str]
     html = "<h2>Comparación por partes</h2>" + _sets_table(parts, names)
     if len(parts) >= 2:
         html += "<h3>Qué ha cambiado</h3>" + _ul(comparison_notes(parts[0], parts[1], names))
-    html += "<h3>Según el lado que defienden</h3>" + _ul(side_notes(total, names))
     html += "<h2>Los puntos</h2>" + _ul(point_notes(parts))
     html += (
         '<p class="note">Todavía no se indica quién gana cada punto: eso necesita seguir la bola '
