@@ -18,7 +18,8 @@ import cv2
 import numpy as np
 from pydantic import BaseModel, ConfigDict
 
-from padel.players.identity import PLAYER_IDS, Frame, PlayerState
+from padel.players.appearance import Look, mean_look
+from padel.players.identity import PLAYER_IDS, Candidate, Frame, PlayerState
 from padel.players.tracklets import Tracklet
 from padel.video.frames import VideoSource
 from padel.vision.detector import Image
@@ -73,12 +74,13 @@ def _all_apart(frame: Frame) -> bool:
     )
 
 
-def choose_anchor_frames(tracks: Tracks, count: int = 3) -> list[Frame]:
+def choose_anchor_frames(tracks: Tracks, count: int = 3, min_t: float = 0.0) -> list[Frame]:
     """Frames in play with the four players clearly apart, spread over the match."""
     in_play = [
         f
         for f in tracks.result.frames
-        if any(s.start <= f.t <= s.end for s in tracks.segments)
+        if f.t >= min_t
+        and any(s.start <= f.t <= s.end for s in tracks.segments)
         and all(p.state == "seen" and not p.doubtful for p in f.players)
         and _all_apart(f)
     ]
@@ -99,14 +101,14 @@ def numbered_order(frame: Frame) -> list[tuple[int, str, tuple[float, float, flo
     ]
 
 
-def render_frame(image: Image, frame: Frame) -> Image:
+def render_frame(image: Image, frame: Frame, show_ids: bool = True) -> Image:
     """The picture with a number (1 = leftmost) and the identity guessed so far on each player."""
     out = np.asarray(image, dtype=np.uint8).copy()
     for n, pid, (x1, y1, x2, y2) in numbered_order(frame):
         cv2.rectangle(out, (round(x1), round(y1)), (round(x2), round(y2)), (0, 220, 255), 3)
         cv2.putText(
             out,
-            f"{n}={pid}",
+            f"{n}={pid}" if show_ids else str(n),
             (round((x1 + x2) / 2) - 50, max(round(y1) - 10, 36)),
             cv2.FONT_HERSHEY_SIMPLEX,
             1.2,
@@ -117,7 +119,7 @@ def render_frame(image: Image, frame: Frame) -> Image:
 
 
 def export_anchor_images(
-    match_dir: Path, video: VideoSource, frames: list[Frame]
+    match_dir: Path, video: VideoSource, frames: list[Frame], show_ids: bool = True
 ) -> list[tuple[Frame, Path]]:
     out_dir = match_dir / ANCHOR_DIR
     out_dir.mkdir(exist_ok=True)
@@ -127,7 +129,7 @@ def export_anchor_images(
         if image is None:
             continue
         path = out_dir / f"quien_{n}.jpg"
-        cv2.imwrite(str(path), render_frame(image, frame))
+        cv2.imwrite(str(path), render_frame(image, frame, show_ids))
         result.append((frame, path))
     return result
 
@@ -163,3 +165,29 @@ def forced_owners(tracklets: list[Tracklet], anchors: list[Anchor]) -> dict[int,
             if best is not None and best not in forced:
                 forced[best] = ap.player_id
     return forced
+
+
+def models_from_anchors(
+    times: list[float], candidates: list[list[Candidate]], anchors: list[Anchor]
+) -> dict[str, Look] | None:
+    """Colour model of each player from the people the user named in the pictures.
+
+    Used when the program's own grouping of clothing colours is not reliable. Needs every player
+    named at least once; otherwise ``None`` and the automatic models stay.
+    """
+    looks: dict[str, list[Look]] = {pid: [] for pid in PLAYER_IDS}
+    for anchor in anchors:
+        k = int(np.argmin(np.abs(np.asarray(times) - anchor.t))) if times else -1
+        if k < 0 or abs(times[k] - anchor.t) > MATCH_TIME_S:
+            continue
+        for ap in anchor.players:
+            near = [
+                (math.hypot(c.x - ap.x, c.y - ap.y), c) for c in candidates[k] if c.look is not None
+            ]
+            if near and min(near, key=lambda d: d[0])[0] <= MATCH_DIST_M:
+                best = min(near, key=lambda d: d[0])[1]
+                if best.look is not None:
+                    looks[ap.player_id].append(best.look)
+    if any(not v for v in looks.values()):
+        return None
+    return {pid: mean_look(v) for pid, v in looks.items()}

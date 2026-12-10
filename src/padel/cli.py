@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from padel.video.frames import VideoSource
 
 PARTNER_ALIKE_DISTANCE = 0.3  # colour distance below which partners are told apart badly
+COLOUR_COHERENCE_WARN = 0.85  # below this the automatic colours are doubtful (ask the user)
 
 app = typer.Typer(
     name="padel",
@@ -472,6 +473,12 @@ def process(
         typer.echo(
             "  Distancia de color: " + ", ".join(f"{k} {v}" for k, v in rep.model_distances.items())
         )
+        if rep.models_found and rep.colour_coherence < COLOUR_COHERENCE_WARN:
+            typer.echo(
+                f"  Aviso: el programa no distingue bien a los jugadores por su ropa "
+                f"(coherencia {rep.colour_coherence:.0%}). Ayúdale con: "
+                f"padel quien {match} --desde-cero"
+            )
         for pair in ("J1-J2", "J3-J4"):
             if rep.model_distances.get(pair, 1.0) < PARTNER_ALIKE_DISTANCE:
                 typer.echo(
@@ -544,7 +551,15 @@ def start_cmd(
 @app.command("quien")
 def who_is_who_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],
-    count: Annotated[int, typer.Option("--imagenes", help="Cuántas imágenes confirmar.")] = 3,
+    count: Annotated[int, typer.Option("--imagenes", help="Cuántas imágenes confirmar.")] = 0,
+    from_scratch: Annotated[
+        bool,
+        typer.Option(
+            "--desde-cero",
+            help="No te enseña lo que supone el programa: tú dices quién es cada jugador "
+            "(y de ahí aprende los colores). Para cuando se confunde mucho.",
+        ),
+    ] = False,
     reset: Annotated[
         bool, typer.Option("--borrar", help="Olvida las confirmaciones anteriores.")
     ] = False,
@@ -584,44 +599,57 @@ def who_is_who_cmd(
         run_track(match_dir, calibration.homography)
         typer.echo("Confirmaciones borradas y partido recalculado.")
         return
-    frames = choose_anchor_frames(tracks, count)
+    from padel.core.start import load_start
+
+    frames = choose_anchor_frames(
+        tracks, count or (6 if from_scratch else 3), load_start(match_dir)
+    )
     if not frames:
         typer.echo("No hay momentos con los 4 jugadores bien separados para preguntar.")
         return
     video = _video_or_exit(settings, match_dir, info)
-    images = export_anchor_images(match_dir, video, frames)
+    images = export_anchor_images(match_dir, video, frames, show_ids=not from_scratch)
     if only_images:
         for _, path in images:
             typer.echo(str(path))
         return
-    typer.echo(
-        "Te enseño imágenes con los jugadores numerados (1 = el de más a la izquierda).\n"
-        "Junto a cada número ves la identidad que ha supuesto el programa (J1 a J4)."
-    )
+    if from_scratch:
+        typer.echo(
+            "Te enseño imágenes con los jugadores numerados (1 = el de más a la izquierda).\n"
+            "Para cada imagen escribe quién es cada número con J1, J2, J3 y J4. Reglas: J1 y J2 "
+            "son compañeros de pareja, J3 y J4 la otra pareja, y cada persona siempre la misma "
+            "J en todas las imágenes (aunque cambien de lado)."
+        )
+    else:
+        typer.echo(
+            "Te enseño imágenes con los jugadores numerados (1 = el de más a la izquierda).\n"
+            "Junto a cada número ves la identidad que ha supuesto el programa (J1 a J4)."
+        )
     anchors = []
     for n, (frame, path) in enumerate(images, start=1):
         typer.echo(f"\nImagen {n} de {len(images)}: {path}")
         if hasattr(os, "startfile"):
             os.startfile(str(path))  # noqa: S606 - opens the picture for the user
         current = [pid for _, pid, _ in numbered_order(frame)]
-        typer.echo("Ahora: " + "  ".join(f"{i}={p}" for i, p in enumerate(current, start=1)))
-        answer = (
-            typer.prompt(
+        if from_scratch:
+            question = "Escribe la J de cada número, de izquierda a derecha (p. ej. J2 J1 J3 J4)"
+        else:
+            typer.echo("Ahora: " + "  ".join(f"{i}={p}" for i, p in enumerate(current, start=1)))
+            question = (
                 "Si es correcto pulsa Intro; si no, escribe la identidad de cada número "
-                "(p. ej. J2 J1 J3 J4)",
-                default="",
-                show_default=False,
+                "(p. ej. J2 J1 J3 J4)"
             )
-            .replace("\ufeff", "")
-            .split()
+        answer = (
+            typer.prompt(question, default="", show_default=False).replace("\ufeff", "").split()
         )
-        if not answer:
+        if not answer and not from_scratch:
             answer = current
         answer = [a.upper() for a in answer]
         if len(answer) != len(current) or sorted(answer) != sorted(PLAYER_IDS):
             typer.echo(
-                f"Respuesta no válida ({' '.join(answer)}): usa J1 J2 J3 J4 sin repetir, "
-                "o solo Intro. Salto esta imagen."
+                f"Respuesta no válida ({' '.join(answer)}): usa J1 J2 J3 J4 sin repetir"
+                + ("." if from_scratch else ", o solo Intro.")
+                + " Salto esta imagen."
             )
             continue
         anchors.append(anchor_from_answer(frame, answer))

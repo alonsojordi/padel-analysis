@@ -12,10 +12,11 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel, ConfigDict
 
+from padel.core.start import load_start
 from padel.court.homography import Homography
 from padel.court.stabilise import CameraMotion, load_motion
 from padel.players import identity, lookmodel, tracklets
-from padel.players.anchors import forced_owners, load_anchors
+from padel.players.anchors import forced_owners, load_anchors, models_from_anchors
 from padel.players.appearance import Look, distance
 from padel.players.detect_stage import Sample, load_samples
 from padel.players.identity import PLAYER_IDS, Candidate, Frame, TrackResult, track_players
@@ -282,7 +283,13 @@ def prepare_timeline(
         [c for c in cands if _cell(c) not in coarse and _cell(c, FINE_CELL_M) not in fine]
         for cands in per_sample
     ]
-    models = build_look_models(cleaned, seed=seed)
+    start = load_start(match_dir)
+    if start > 0:  # the warm-up is not the match: no colours are learned from it
+        cleaned = [[] if s.t < start else cands for s, cands in zip(samples, cleaned, strict=True)]
+    anchors = load_anchors(match_dir)
+    models = models_from_anchors([s.t for s in samples], cleaned, anchors) if anchors else None
+    if models is None:
+        models = build_look_models(cleaned, seed=seed)
     timeline = [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)]
     if models:
         timeline = [
