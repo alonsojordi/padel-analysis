@@ -183,7 +183,12 @@ def _sets_table(parts: list[Part], names: dict[str, str]) -> str:
 
 
 def extra_sections(parts: list[Part], total: MatchMetrics, names: dict[str, str]) -> str:
-    html = "<h2>Comparación por partes</h2>" + _sets_table(parts, names)
+    html = (
+        "<h2>Comparación por partes</h2>"
+        '<p class="note">El porcentaje «en la red» es aproximado: en el lado lejano la posición '
+        "puede salir hasta medio metro más cerca de la red y eso lo infla. Compara partes entre "
+        "sí, no lados.</p>" + _sets_table(parts, names)
+    )
     if len(parts) >= 2:
         html += "<h3>Qué ha cambiado</h3>" + _ul(comparison_notes(parts[0], parts[1], names))
     html += "<h2>Los puntos</h2>" + _ul(point_notes(parts))
