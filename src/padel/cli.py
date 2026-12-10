@@ -518,12 +518,38 @@ def stabilise_cmd(
     )
 
 
+@app.command("inicio")
+def start_cmd(
+    match: Annotated[str, typer.Argument(help="Partido importado.")],
+    start: Annotated[str, typer.Argument(help="Minuto y segundo del primer punto, p. ej. 6:50.")],
+    config: ConfigOption = None,
+) -> None:
+    """Indica dónde empieza el partido de verdad (si el vídeo empieza con el calentamiento)."""
+    from padel.core.start import parse_time, save_start
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    if load_match(match_dir) is None:
+        typer.echo("Importa antes el partido: padel ingest", err=True)
+        raise typer.Exit(code=1)
+    try:
+        seconds = parse_time(start)
+    except ValueError:
+        typer.echo("Escribe el tiempo como minutos:segundos, por ejemplo 6:50", err=True)
+        raise typer.Exit(code=1) from None
+    save_start(match_dir, seconds)
+    typer.echo(f"El partido empieza en {seconds:.0f} s. Repite: padel metrics y padel points.")
+
+
 @app.command("quien")
 def who_is_who_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],
     count: Annotated[int, typer.Option("--imagenes", help="Cuántas imágenes confirmar.")] = 3,
     reset: Annotated[
         bool, typer.Option("--borrar", help="Olvida las confirmaciones anteriores.")
+    ] = False,
+    only_images: Annotated[
+        bool, typer.Option("--solo-imagenes", help="Solo crea las imágenes, sin preguntar.")
     ] = False,
     config: ConfigOption = None,
 ) -> None:
@@ -564,6 +590,10 @@ def who_is_who_cmd(
         return
     video = _video_or_exit(settings, match_dir, info)
     images = export_anchor_images(match_dir, video, frames)
+    if only_images:
+        for _, path in images:
+            typer.echo(str(path))
+        return
     typer.echo(
         "Te enseño imágenes con los jugadores numerados (1 = el de más a la izquierda).\n"
         "Junto a cada número ves la identidad que ha supuesto el programa (J1 a J4)."
@@ -634,7 +664,9 @@ def metrics_cmd(
         typer.echo("Procesa antes el partido: padel process", err=True)
         raise typer.Exit(code=1)
     out = match_dir / "heatmaps"
-    pos = build_positions(tracks)
+    from padel.core.start import load_start
+
+    pos = build_positions(tracks, load_start(match_dir))
     save_positions(match_dir, pos)
     result = compute_metrics(pos)
     jobs = len(PLAYER_IDS) * 2 + 2 * 2
@@ -695,7 +727,10 @@ def points_cmd(
         hits = load_hits(wav)
     else:
         typer.echo("Sin audio: uso solo el movimiento de los jugadores (menos fiable).")
-    found = find_points(pos, hits)
+    from padel.core.start import load_start
+
+    first = load_start(match_dir)
+    found = [p for p in find_points(pos, hits) if p.start >= first]
     save_points(match_dir, found)
     act = smooth_activity(pos)
     rows = ["t,actividad"] + [f"{t:.1f},{a:.2f}" for t, a in zip(pos.t, act, strict=True)]
