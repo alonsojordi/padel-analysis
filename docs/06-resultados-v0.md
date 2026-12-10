@@ -269,3 +269,12 @@ Referencias del autor: 37 puntos en 4 partidos (1158: 9, 1140: 10, 1210: 10, 120
 - Con 1140 y 1210 sale mejor la variante con inicio −2 s, pero dejando un partido fuera la mejora es mínima (5 → 6 de 37 a ±2 s) y a ±3-4 s empeora 1210. **No se aplica** (`START_PAD_S` queda en 0).
 - Conclusión: con solo audio de golpes y movimiento de los jugadores no se pasa de ≈50 % de puntos bien acotados. Mejorar de verdad pide otra señal (la bola, ahora más fiable tras el ajuste fino) o aceptar un error de ±3-4 s en los límites.
 - Herramientas: `scripts/points_sweep2.py` (barrido con validación dejando un partido fuera) y `scripts/points_tolerance.py` (tolerancias y solape).
+
+## Partido completo en dos partes (10 dic 2026, tarea 14)
+Dos vídeos de 31 min (calentamiento + 1.er set; 2.º set), misma cámara baja.
+
+- **Deriva de la cámara.** En la parte 1 la imagen estuvo desplazada hasta 37 px (y con un zoom distinto de hasta 3,2 %) durante los primeros ≈25 min y se fue asentando. `padel estabilizar PARTIDO --referencia S` mide el movimiento cada 10 s (ORB sobre la parte alta de la imagen) y el seguimiento corrige la posición de los pies antes de aplicar la calibración (`camera_motion.json`). Sin ese archivo no cambia nada.
+- **Calentamiento.** `padel inicio PARTIDO 6:50` marca dónde empieza el partido: métricas, puntos y aprendizaje de colores lo ignoran antes de ese instante.
+- **Identidades.** Con el aprendizaje automático de colores, 61 % (parte 1) y 75 % (parte 2) en unos 100 recortes revisados a ojo por vídeo: el programa partía a la misma persona en dos grupos (cerca/lejos) y confundía rojo con granate. `padel quien PARTIDO --desde-cero` (6 imágenes, el usuario escribe J1-J4) aprende los colores de todo el recorrido de las personas confirmadas, sin retocarlos: **90 % y 98 %**. Copiar los colores de la otra parte (`padel colores`) no mejoró más (90 %). Los 4 partidos antiguos no cambian (96/98/86/90 %).
+- Medidas con la misma muestra con que se ajustó el arreglo: pueden ser algo optimistas.
+- Tiempo de procesado: 2,0-2,1 min por minuto de vídeo (≈66 min por parte de 31 min).

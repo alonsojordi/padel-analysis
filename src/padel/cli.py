@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from padel.video.frames import VideoSource
 
 PARTNER_ALIKE_DISTANCE = 0.3  # colour distance below which partners are told apart badly
+COLOUR_COHERENCE_WARN = 0.85  # below this the automatic colours are doubtful (ask the user)
 
 app = typer.Typer(
     name="padel",
@@ -472,6 +473,12 @@ def process(
         typer.echo(
             "  Distancia de color: " + ", ".join(f"{k} {v}" for k, v in rep.model_distances.items())
         )
+        if rep.models_found and rep.colour_coherence < COLOUR_COHERENCE_WARN:
+            typer.echo(
+                f"  Aviso: el programa no distingue bien a los jugadores por su ropa "
+                f"(coherencia {rep.colour_coherence:.0%}). Ayúdale con: "
+                f"padel quien {match} --desde-cero"
+            )
         for pair in ("J1-J2", "J3-J4"):
             if rep.model_distances.get(pair, 1.0) < PARTNER_ALIKE_DISTANCE:
                 typer.echo(
@@ -486,12 +493,114 @@ def process(
         typer.echo(f"Vídeo de depuración: {path}")
 
 
+@app.command("estabilizar")
+def stabilise_cmd(
+    match: Annotated[str, typer.Argument(help="Partido importado.")],
+    reference: Annotated[
+        float,
+        typer.Option(
+            "--referencia",
+            help="Segundo en que la cámara está como cuando se calibró (p. ej. el final).",
+        ),
+    ],
+    config: ConfigOption = None,
+) -> None:
+    """Mide cuánto se ha movido la cámara durante el vídeo, para corregirlo al seguir jugadores."""
+    from padel.court.stabilise import drift_summary, estimate_motion, save_motion
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    if info is None:
+        typer.echo("Importa antes el partido: padel ingest", err=True)
+        raise typer.Exit(code=1)
+    video = _video_or_exit(settings, match_dir, info)
+    with progress_bar("Midiendo el movimiento de la cámara") as report:
+        motion = estimate_motion(video, reference, progress=report)
+    save_motion(match_dir, motion)
+    shift, zoom = drift_summary(motion)
+    typer.echo(
+        f"Medido en {len(motion.keys)} momentos: movimiento máximo {shift:.0f} px, "
+        f"cambio de zoom máximo {zoom:.1%}. Guardado: camera_motion.json"
+    )
+
+
+@app.command("inicio")
+def start_cmd(
+    match: Annotated[str, typer.Argument(help="Partido importado.")],
+    start: Annotated[str, typer.Argument(help="Minuto y segundo del primer punto, p. ej. 6:50.")],
+    config: ConfigOption = None,
+) -> None:
+    """Indica dónde empieza el partido de verdad (si el vídeo empieza con el calentamiento)."""
+    from padel.core.start import parse_time, save_start
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    if load_match(match_dir) is None:
+        typer.echo("Importa antes el partido: padel ingest", err=True)
+        raise typer.Exit(code=1)
+    try:
+        seconds = parse_time(start)
+    except ValueError:
+        typer.echo("Escribe el tiempo como minutos:segundos, por ejemplo 6:50", err=True)
+        raise typer.Exit(code=1) from None
+    save_start(match_dir, seconds)
+    typer.echo(f"El partido empieza en {seconds:.0f} s. Repite: padel metrics y padel points.")
+
+
+@app.command("colores")
+def copy_colours_cmd(
+    match: Annotated[str, typer.Argument(help="Partido que aprende los colores.")],
+    source: Annotated[
+        str, typer.Option("--de", help="Otra parte del mismo partido, ya confirmada con quien.")
+    ],
+    config: ConfigOption = None,
+) -> None:
+    """Usa los colores ya aprendidos en otra parte del mismo partido (misma ropa, mismos J)."""
+    import shutil
+
+    from padel.court.calibration import load_calibration
+    from padel.players.anchors import LOOKS_FILE
+    from padel.players.track_stage import run_track
+
+    settings = _settings_or_exit(config)
+    work = settings.paths.work_dir
+    origin = work / source / LOOKS_FILE
+    if not origin.is_file():
+        typer.echo(
+            f"{source} no tiene colores guardados: confirma antes con padel quien.", err=True
+        )
+        raise typer.Exit(code=1)
+    info = load_match(work / match)
+    calibration = load_calibration(work / match) if info else None
+    if info is None or calibration is None:
+        typer.echo("Procesa antes el partido: padel process", err=True)
+        raise typer.Exit(code=1)
+    shutil.copyfile(origin, work / match / LOOKS_FILE)
+    with progress_bar("Recalculando identidades") as report:
+        report(0, 1)
+        run_track(work / match, calibration.homography)
+        report(1, 1)
+    typer.echo("Hecho: identidades recalculadas con los colores de la otra parte.")
+
+
 @app.command("quien")
 def who_is_who_cmd(
     match: Annotated[str, typer.Argument(help="Partido procesado.")],
-    count: Annotated[int, typer.Option("--imagenes", help="Cuántas imágenes confirmar.")] = 3,
+    count: Annotated[int, typer.Option("--imagenes", help="Cuántas imágenes confirmar.")] = 0,
+    from_scratch: Annotated[
+        bool,
+        typer.Option(
+            "--desde-cero",
+            help="No te enseña lo que supone el programa: tú dices quién es cada jugador "
+            "(y de ahí aprende los colores). Para cuando se confunde mucho.",
+        ),
+    ] = False,
     reset: Annotated[
         bool, typer.Option("--borrar", help="Olvida las confirmaciones anteriores.")
+    ] = False,
+    only_images: Annotated[
+        bool, typer.Option("--solo-imagenes", help="Solo crea las imágenes, sin preguntar.")
     ] = False,
     config: ConfigOption = None,
 ) -> None:
@@ -502,6 +611,7 @@ def who_is_who_cmd(
     from padel.players.anchors import (
         ANCHOR_DIR,
         ANCHORS_FILE,
+        LOOKS_FILE,
         anchor_from_answer,
         choose_anchor_frames,
         export_anchor_images,
@@ -521,45 +631,63 @@ def who_is_who_cmd(
         raise typer.Exit(code=1)
     if reset:
         (match_dir / ANCHORS_FILE).unlink(missing_ok=True)
+        (match_dir / LOOKS_FILE).unlink(missing_ok=True)
         for old in (match_dir / ANCHOR_DIR).glob("quien_*.jpg"):
             old.unlink()
         run_track(match_dir, calibration.homography)
         typer.echo("Confirmaciones borradas y partido recalculado.")
         return
-    frames = choose_anchor_frames(tracks, count)
+    from padel.core.start import load_start
+
+    frames = choose_anchor_frames(
+        tracks, count or (6 if from_scratch else 3), load_start(match_dir)
+    )
     if not frames:
         typer.echo("No hay momentos con los 4 jugadores bien separados para preguntar.")
         return
     video = _video_or_exit(settings, match_dir, info)
-    images = export_anchor_images(match_dir, video, frames)
-    typer.echo(
-        "Te enseño imágenes con los jugadores numerados (1 = el de más a la izquierda).\n"
-        "Junto a cada número ves la identidad que ha supuesto el programa (J1 a J4)."
-    )
+    images = export_anchor_images(match_dir, video, frames, show_ids=not from_scratch)
+    if only_images:
+        for _, path in images:
+            typer.echo(str(path))
+        return
+    if from_scratch:
+        typer.echo(
+            "Te enseño imágenes con los jugadores numerados (1 = el de más a la izquierda).\n"
+            "Para cada imagen escribe quién es cada número con J1, J2, J3 y J4. Reglas: J1 y J2 "
+            "son compañeros de pareja, J3 y J4 la otra pareja, y cada persona siempre la misma "
+            "J en todas las imágenes (aunque cambien de lado)."
+        )
+    else:
+        typer.echo(
+            "Te enseño imágenes con los jugadores numerados (1 = el de más a la izquierda).\n"
+            "Junto a cada número ves la identidad que ha supuesto el programa (J1 a J4)."
+        )
     anchors = []
     for n, (frame, path) in enumerate(images, start=1):
         typer.echo(f"\nImagen {n} de {len(images)}: {path}")
         if hasattr(os, "startfile"):
             os.startfile(str(path))  # noqa: S606 - opens the picture for the user
         current = [pid for _, pid, _ in numbered_order(frame)]
-        typer.echo("Ahora: " + "  ".join(f"{i}={p}" for i, p in enumerate(current, start=1)))
-        answer = (
-            typer.prompt(
+        if from_scratch:
+            question = "Escribe la J de cada número, de izquierda a derecha (p. ej. J2 J1 J3 J4)"
+        else:
+            typer.echo("Ahora: " + "  ".join(f"{i}={p}" for i, p in enumerate(current, start=1)))
+            question = (
                 "Si es correcto pulsa Intro; si no, escribe la identidad de cada número "
-                "(p. ej. J2 J1 J3 J4)",
-                default="",
-                show_default=False,
+                "(p. ej. J2 J1 J3 J4)"
             )
-            .replace("\ufeff", "")
-            .split()
+        answer = (
+            typer.prompt(question, default="", show_default=False).replace("\ufeff", "").split()
         )
-        if not answer:
+        if not answer and not from_scratch:
             answer = current
         answer = [a.upper() for a in answer]
         if len(answer) != len(current) or sorted(answer) != sorted(PLAYER_IDS):
             typer.echo(
-                f"Respuesta no válida ({' '.join(answer)}): usa J1 J2 J3 J4 sin repetir, "
-                "o solo Intro. Salto esta imagen."
+                f"Respuesta no válida ({' '.join(answer)}): usa J1 J2 J3 J4 sin repetir"
+                + ("." if from_scratch else ", o solo Intro.")
+                + " Salto esta imagen."
             )
             continue
         anchors.append(anchor_from_answer(frame, answer))
@@ -602,7 +730,9 @@ def metrics_cmd(
         typer.echo("Procesa antes el partido: padel process", err=True)
         raise typer.Exit(code=1)
     out = match_dir / "heatmaps"
-    pos = build_positions(tracks)
+    from padel.core.start import load_start
+
+    pos = build_positions(tracks, load_start(match_dir))
     save_positions(match_dir, pos)
     result = compute_metrics(pos)
     jobs = len(PLAYER_IDS) * 2 + 2 * 2
@@ -663,7 +793,10 @@ def points_cmd(
         hits = load_hits(wav)
     else:
         typer.echo("Sin audio: uso solo el movimiento de los jugadores (menos fiable).")
-    found = find_points(pos, hits)
+    from padel.core.start import load_start
+
+    first = load_start(match_dir)
+    found = [p for p in find_points(pos, hits) if p.start >= first]
     save_points(match_dir, found)
     act = smooth_activity(pos)
     rows = ["t,actividad"] + [f"{t:.1f},{a:.2f}" for t, a in zip(pos.t, act, strict=True)]

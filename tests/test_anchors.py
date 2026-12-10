@@ -64,3 +64,40 @@ def test_anchors_roundtrip_and_answer_order(tmp_path: Path) -> None:
     save_anchors(tmp_path, [anchor])
     assert load_anchors(tmp_path) == [anchor]
     assert load_anchors(tmp_path / "missing") == []
+
+
+def test_models_from_anchors_learn_each_players_colour() -> None:
+    from padel.players.anchors import models_from_anchors
+    from padel.players.appearance import PART_SIZE, distance
+
+    def colour(n: int) -> tuple[float, ...]:
+        torso = [0.0] * PART_SIZE
+        torso[n] = 1.0
+        return (*torso, *torso)
+
+    def person(x: float, y: float, n: int) -> Candidate:
+        return Candidate(x=x, y=y, score=0.9, box=(0.0, 0.0, 10.0, 30.0), look=colour(n))
+
+    spots = {"J1": (2.0, 3.0), "J2": (8.0, 3.0), "J3": (2.0, 17.0), "J4": (8.0, 17.0)}
+    colours = {"J1": 0, "J2": 1, "J3": 2, "J4": 3}
+    samples = [(k * 0.2, [person(*spots[pid], colours[pid]) for pid in spots]) for k in range(30)]
+    tracklets = build_tracklets(samples)
+    anchors = [
+        Anchor(
+            t=1.0, players=[AnchorPlayer(player_id=p, x=xy[0], y=xy[1]) for p, xy in spots.items()]
+        )
+    ]
+    models = models_from_anchors(tracklets, anchors)
+    assert models is not None
+    for pid, n in colours.items():
+        assert distance(models[pid], colour(n)) < 0.01
+    assert models_from_anchors(tracklets, []) is None
+
+
+def test_models_roundtrip(tmp_path: Path) -> None:
+    from padel.players.anchors import load_models, save_models
+
+    models = {"J1": (0.5, 0.5), "J2": (1.0, 0.0), "J3": (0.0, 1.0), "J4": (0.2, 0.8)}
+    save_models(tmp_path, models)
+    assert load_models(tmp_path) == models
+    assert load_models(tmp_path / "nada") is None

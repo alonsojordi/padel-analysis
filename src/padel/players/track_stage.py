@@ -12,14 +12,22 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel, ConfigDict
 
+from padel.core.start import load_start
 from padel.court.homography import Homography
+from padel.court.stabilise import CameraMotion, load_motion
 from padel.players import identity, lookmodel, tracklets
-from padel.players.anchors import forced_owners, load_anchors
+from padel.players.anchors import (
+    forced_owners,
+    load_anchors,
+    load_models,
+    models_from_anchors,
+    save_models,
+)
 from padel.players.appearance import Look, distance
 from padel.players.detect_stage import Sample, load_samples
 from padel.players.identity import PLAYER_IDS, Candidate, Frame, TrackResult, track_players
 from padel.players.lookmodel import build_look_models
-from padel.players.tracklets import Tracklet, track_with_models
+from padel.players.tracklets import Tracklet, build_tracklets, track_with_models
 
 TRACKS_FILE = "tracks.json"
 SEGMENTS_FILE = "segments.json"
@@ -71,11 +79,15 @@ class Tracks(BaseModel):
     report: TrackReport | None = None
 
 
-def candidates_for(sample: Sample, homography: Homography) -> list[Candidate]:
-    """Court position of each detection's feet."""
+def candidates_for(
+    sample: Sample, homography: Homography, motion: CameraMotion | None = None
+) -> list[Candidate]:
+    """Court position of each detection's feet (corrected for camera drift if measured)."""
     if not sample.boxes:
         return []
     feet = [((b[0] + b[2]) / 2, b[3]) for b in sample.boxes]
+    if motion is not None:
+        feet = [(float(x), float(y)) for x, y in motion.correct(sample.t, np.array(feet))]
     court = homography.to_court(feet)
     looks = sample.looks or [None] * len(sample.boxes)
     return [
@@ -269,14 +281,28 @@ def prepare_timeline(
 ) -> tuple[list[tuple[float, list[Candidate]]], dict[str, Look] | None]:
     """Candidates per sample without fixed objects or non-players, and the colour models."""
     samples = load_samples(match_dir)
-    per_sample = [candidates_for(s, homography) for s in samples]
+    motion = load_motion(match_dir)
+    per_sample = [candidates_for(s, homography, motion) for s in samples]
     coarse = static_cells(per_sample)
     fine = static_cells(per_sample, FINE_CELL_M, FINE_FRACTION, FINE_SPREAD_M)
     cleaned = [
         [c for c in cands if _cell(c) not in coarse and _cell(c, FINE_CELL_M) not in fine]
         for cands in per_sample
     ]
-    models = build_look_models(cleaned, seed=seed)
+    start = load_start(match_dir)
+    if start > 0:  # the warm-up is not the match: no colours are learned from it
+        cleaned = [[] if s.t < start else cands for s, cands in zip(samples, cleaned, strict=True)]
+    anchors = load_anchors(match_dir)
+    models = None
+    if anchors:
+        timeline_all = [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)]
+        models = models_from_anchors(build_tracklets(timeline_all), anchors)
+        if models is not None:
+            save_models(match_dir, models)
+    if models is None:
+        models = load_models(match_dir)  # colours copied from another part of the same match
+    if models is None:
+        models = build_look_models(cleaned, seed=seed)
     timeline = [(s.t, cands) for s, cands in zip(samples, cleaned, strict=True)]
     if models:
         timeline = [
@@ -293,7 +319,7 @@ def _attempt(match_dir: Path, homography: Homography, seed: int) -> Tracks:
         return forced_owners(trks, anchors)
 
     result = (
-        track_with_models(accepted, models, forced_for if anchors else None)
+        track_with_models(accepted, models, forced_for if anchors else None, refine=not anchors)
         if models
         else track_players(accepted)
     )

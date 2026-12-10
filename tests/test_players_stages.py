@@ -241,3 +241,15 @@ def test_chunk_windows_stay_on_the_sample_grid() -> None:
     assert parts[0][0] == 60.0 and abs(parts[0][1] - 1.03) < 1e-9
     assert parts[1] == (100.0, 20.0)
     assert chunk_windows(0.0, 60.0, 4, [(70.0, 80.0)]) == []
+
+
+def test_candidates_for_corrects_camera_drift() -> None:
+    from padel.court.stabilise import CameraMotion, MotionKey
+
+    hom = homography()
+    x, y = hom.to_image([(5.0, 4.0)])[0]
+    drift = [[1.0, 0.0, -12.0], [0.0, 1.0, 0.0]]  # picture moved 12 px: bring it back
+    moved = Sample(t=3.0, boxes=[(x + 12 - 8, y - 40, x + 12 + 8, y, 0.9)])
+    motion = CameraMotion(reference_t=0.0, keys=[MotionKey(t=0.0, matrix=drift, inliers=99)])
+    cands = candidates_for(moved, hom, motion)
+    assert abs(cands[0].x - 5.0) < 0.05 and abs(cands[0].y - 4.0) < 0.05
