@@ -1,14 +1,23 @@
-"""Local web server for the v1 (ADR 0005), iteration (a): list of matches and their report.
+"""Local web server for the v1 (ADR 0005): list of matches, report, new match and calibration.
 
 Uses only the Python standard library: no new dependency, no network beyond ``127.0.0.1``.
-Only the report, its heat maps and its clips are served; positions, audio and the rest of the
-match folder are never exposed. Player names are never put in a URL.
+Only the report, its heat maps and clips and the calibration images are served; positions, audio
+and the rest of the match folder never are. Player names only travel in request bodies, never in
+a URL, and nothing here logs requests.
+
+Writing requests (POST) need the ``X-Padel`` header: a page of another site cannot add it
+without the browser asking first, and this server does not allow that. The page never sends
+file paths: videos are referred to by a random token that the server handed out.
 """
 
 from __future__ import annotations
 
+import json
 import mimetypes
 import re
+import secrets
+import subprocess  # file picker, run with a fixed script
+import sys
 from dataclasses import dataclass
 from html import escape
 from http import HTTPStatus
@@ -16,82 +25,93 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from padel.core.match import MATCH_FILE
+from padel.config import Settings
+from padel.core.match import MATCH_FILE, VIDEO_SUFFIXES, list_videos
+from padel.court.calibration import CALIBRATION_FILE, OVERLAY_FILE
 from padel.report.html import HEATMAP_DIR, REPORT_FILE
 from padel.video.clips import CLIPS_DIR
+from padel.web import actions, pages
+from padel.web.jobs import Jobs
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 _PUBLIC_DIRS = (HEATMAP_DIR, CLIPS_DIR)
+_PUBLIC_FILES = (REPORT_FILE, OVERLAY_FILE, actions.FRAME_FILE)
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
+MAX_BODY = 64 * 1024
+PICKER_TIMEOUT_S = 600
 _CSP = (
     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-    "img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'"
+    "img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; "
+    "form-action 'none'"
 )
-_STYLE = """
-body{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 16px;color:#222}
-h1{font-size:1.5rem}
-ul{list-style:none;padding:0}
-li{background:#fff;border:1px solid #ddd;border-radius:10px;padding:14px 16px;margin:10px 0;
-display:flex;justify-content:space-between;align-items:center}
-a{color:#0b5cad;text-decoration:none;font-weight:600}
-.estado{color:#666;font-size:.9rem}
-body{background:#f6f6f6}
-"""
+_PICKER_SCRIPT = (
+    "import sys, tkinter as tk\n"
+    "from tkinter import filedialog\n"
+    "sys.stdout.reconfigure(encoding='utf-8')\n"
+    "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
+    "print(filedialog.askopenfilename(title='Elige el vídeo del partido', filetypes=["
+    "('Vídeos', '*.mov *.mp4 *.m4v *.mkv *.avi'), ('Todos', '*.*')]))\n"
+)
 
 
 @dataclass(frozen=True)
 class MatchEntry:
     name: str
     ready: bool  # has a report to look at
+    calibrated: bool = False
 
 
 def list_matches(work_dir: Path) -> list[MatchEntry]:
-    """Folders of ``work_dir`` that hold a match or a joined report, newest names first."""
+    """Folders of ``work_dir`` that hold a match or a joined report, newest names first.
+
+    Folders that are not matches (hidden, starting with ``_``, odd names) are left out.
+    """
     if not work_dir.is_dir():
         return []
     entries = []
     for d in work_dir.iterdir():
-        if not d.is_dir() or d.name.startswith("."):
+        if not d.is_dir() or d.name.startswith((".", "_")) or not actions.NAME_RE.match(d.name):
             continue
         has_report = (d / REPORT_FILE).is_file()
         if has_report or (d / MATCH_FILE).is_file():
-            entries.append(MatchEntry(d.name, has_report))
+            entries.append(MatchEntry(d.name, has_report, (d / CALIBRATION_FILE).is_file()))
     return sorted(entries, key=lambda e: e.name, reverse=True)
+
+
+def _item(e: MatchEntry) -> str:
+    name = escape(e.name)
+    if e.ready:
+        right = f'<a href="/m/{name}/">Ver informe</a>'
+    elif e.calibrated:
+        right = (
+            '<span class="estado">Calibrado · pendiente de procesar '
+            f'· <a href="/calibrar/{name}?repetir=1">repetir calibración</a></span>'
+        )
+    else:
+        right = (
+            f'<span class="estado">Falta calibrar</span> <a href="/calibrar/{name}">Calibrar</a>'
+        )
+    return f"<li><span>{name}</span><span>{right}</span></li>"
 
 
 def render_index(entries: list[MatchEntry]) -> str:
     if entries:
-        items = "".join(
-            f"<li><span>{escape(e.name)}</span>"
-            + (
-                f'<a href="/m/{escape(e.name, quote=True)}/">Ver informe</a>'
-                if e.ready
-                else '<span class="estado">Sin informe todavía</span>'
-            )
-            + "</li>"
-            for e in entries
-        )
-        body = f"<ul>{items}</ul>"
+        body = "<ul>" + "".join(_item(e) for e in entries) + "</ul>"
     else:
-        body = "<p>Todavía no hay partidos. Importa uno con <code>padel ingest</code>.</p>"
-    return (
-        '<!doctype html><html lang="es"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>Mis partidos</title><style>{_STYLE}</style></head>"
-        f"<body><h1>Mis partidos</h1>{body}</body></html>"
-    )
+        body = '<p>Todavía no hay partidos. Pulsa "Nuevo partido" para añadir el primero.</p>'
+    return pages.index_page(body)
 
 
 def resolve_public_file(work_dir: Path, name: str, rel: str) -> Path | None:
-    """Map ``/m/<name>/<rel>`` to a file, only if it is the report, a heat map or a clip."""
+    """Map ``/m/<name>/<rel>`` to a file, only if it is the report, an image or a clip."""
     if not name or name.startswith(".") or "/" in name or "\\" in name:
         return None
     rel = rel or REPORT_FILE
     parts = rel.split("/")
     if any(p in ("", ".", "..") or "\\" in p or ":" in p for p in parts):
         return None
-    if rel != REPORT_FILE and not (len(parts) == 2 and parts[0] in _PUBLIC_DIRS):
+    if rel not in _PUBLIC_FILES and not (len(parts) == 2 and parts[0] in _PUBLIC_DIRS):
         return None
     root = work_dir.resolve()
     path = (root / name / rel).resolve()
@@ -113,7 +133,85 @@ def parse_range(header: str, size: int) -> tuple[int, int] | None:
     return (start, end) if start <= end and start < size else None
 
 
-def make_handler(work_dir: Path, allowed_hosts: frozenset[str]) -> type[BaseHTTPRequestHandler]:
+class WebApp:
+    """State shared by the requests: settings, background jobs and the videos on offer."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.jobs = Jobs()
+        self.videos: dict[str, Path] = {}
+
+    def offer(self, path: Path) -> dict[str, str]:
+        token = secrets.token_hex(8)
+        self.videos[token] = path
+        return {"token": token, "name": path.name}
+
+    def folder_videos(self) -> list[dict[str, str]]:
+        videos_dir = self.settings.paths.videos_dir
+        if not videos_dir.is_dir():
+            return []
+        return [self.offer(p) for p in list_videos(videos_dir)]
+
+    def pick_video(self) -> dict[str, Any]:
+        """Open the Windows file dialog (in its own process) and offer the chosen video."""
+        try:
+            done = subprocess.run(  # noqa: S603
+                [sys.executable, "-c", _PICKER_SCRIPT],
+                capture_output=True,
+                timeout=PICKER_TIMEOUT_S,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return {"error": "No se ha podido abrir el selector. Elige un vídeo de la lista."}
+        if done.returncode != 0:
+            return {"error": "El selector no está disponible. Elige un vídeo de la lista."}
+        chosen = done.stdout.decode("utf-8", "replace").strip()
+        if not chosen:
+            return {"error": "No se ha elegido ningún vídeo."}
+        path = Path(chosen)
+        if path.suffix.lower() not in VIDEO_SUFFIXES or not path.is_file():
+            return {"error": "Ese archivo no parece un vídeo."}
+        return self.offer(path)
+
+    def start_import(self, body: dict[str, Any]) -> dict[str, Any]:
+        source = self.videos.get(str(body.get("video")))
+        if source is None or not source.is_file():
+            return {"error": "Elige primero un vídeo."}
+        raw_name = body.get("name")
+        name = str(raw_name) if isinstance(raw_name, str) and raw_name.strip() else None
+        players = actions.clean_player_names(body.get("players"))
+        work = self.settings.paths.work_dir
+        chunk = self.settings.processing.chunk_seconds
+        job = self.jobs.start(
+            lambda: actions.import_video(
+                source, work, name=name, players=players, chunk_seconds=chunk
+            ),
+            (*actions.EXPECTED_ERRORS, actions.ActionError),
+        )
+        return {"job": job}
+
+    def start_prepare(self, name: str, body: dict[str, Any]) -> dict[str, Any]:
+        work, videos = self.settings.paths.work_dir, self.settings.paths.videos_dir
+        manual = body.get("manual") is True
+        job = self.jobs.start(
+            lambda: actions.prepare_calibration(work, videos, name, manual=manual),
+            (*actions.EXPECTED_ERRORS, actions.ActionError),
+        )
+        return {"job": job}
+
+    def start_save(self, name: str, body: dict[str, Any]) -> dict[str, Any]:
+        work, videos = self.settings.paths.work_dir, self.settings.paths.videos_dir
+        points = body.get("points")
+        job = self.jobs.start(
+            lambda: actions.save_clicks(work, videos, name, points),
+            (*actions.EXPECTED_ERRORS, actions.ActionError),
+        )
+        return {"job": job}
+
+
+def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPRequestHandler]:
+    work_dir = app.settings.paths.work_dir
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "padel-web"
 
@@ -136,33 +234,94 @@ def make_handler(work_dir: Path, allowed_hosts: frozenset[str]) -> type[BaseHTTP
         def _text(self, status: HTTPStatus, text: str) -> None:
             self._send(status, text.encode("utf-8"), "text/html; charset=utf-8", {})
 
+        def _json(self, obj: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> None:
+            self._send(status, json.dumps(obj).encode("utf-8"), "application/json", {})
+
+        def _host_ok(self) -> bool:
+            return self.headers.get("Host", "") in allowed_hosts  # DNS rebinding protection
+
         def do_HEAD(self) -> None:
             self.do_GET()
 
         def do_GET(self) -> None:
-            if self.headers.get("Host", "") not in allowed_hosts:  # DNS rebinding protection
+            if not self._host_ok():
                 self._text(HTTPStatus.FORBIDDEN, "No permitido.")
                 return
             path = self.path.split("?", 1)[0].split("#", 1)[0]
+            if "%" in path:
+                self._text(HTTPStatus.NOT_FOUND, "No encontrado.")
+                return
             if path == "/":
                 self._text(HTTPStatus.OK, render_index(list_matches(work_dir)))
+            elif path == "/nuevo":
+                self._text(HTTPStatus.OK, pages.new_match_page())
+            elif path.startswith("/calibrar/") and actions.NAME_RE.match(path[10:]):
+                self._text(HTTPStatus.OK, pages.calibrate_page())
+            elif path == "/api/videos":
+                self._json({"videos": app.folder_videos()})
+            elif path.startswith("/api/trabajos/"):
+                job = app.jobs.get(path[14:])
+                if job is None:
+                    self._json({"state": "error", "error": "Trabajo desconocido."})
+                else:
+                    self._json({"state": job.state, "result": job.result, "error": job.error})
+            elif path.startswith("/m/"):
+                self._get_match_file(path)
+            else:
+                self._text(HTTPStatus.NOT_FOUND, "No encontrado.")
+
+        def _get_match_file(self, path: str) -> None:
+            name, sep, rel = path[3:].partition("/")
+            if not sep and name:
+                self.send_response(HTTPStatus.MOVED_PERMANENTLY)
+                self.send_header("Location", f"/m/{name}/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
                 return
-            if path.startswith("/m/"):
-                name, sep, rel = path[3:].partition("/")
-                if "%" in path:
-                    self._text(HTTPStatus.NOT_FOUND, "No encontrado.")
-                    return
-                if not sep and name:
-                    self.send_response(HTTPStatus.MOVED_PERMANENTLY)
-                    self.send_header("Location", f"/m/{name}/")
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return
-                file = resolve_public_file(work_dir, name, rel)
-                if file is not None:
-                    self._serve_file(file)
-                    return
-            self._text(HTTPStatus.NOT_FOUND, "No encontrado.")
+            file = resolve_public_file(work_dir, name, rel)
+            if file is None:
+                self._text(HTTPStatus.NOT_FOUND, "No encontrado.")
+            else:
+                self._serve_file(file)
+
+        def do_POST(self) -> None:
+            origin = self.headers.get("Origin")
+            if (
+                not self._host_ok()
+                or self.headers.get("X-Padel") != "1"
+                or (origin is not None and origin != f"http://{self.headers.get('Host')}")
+            ):
+                self._json({"error": "No permitido."}, HTTPStatus.FORBIDDEN)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if not 0 <= length <= MAX_BODY:
+                self._json({"error": "Petición no válida."}, HTTPStatus.BAD_REQUEST)
+                return
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                body = None
+            if not isinstance(body, dict):
+                self._json({"error": "Petición no válida."}, HTTPStatus.BAD_REQUEST)
+                return
+            path = self.path.split("?", 1)[0]
+            if path == "/api/elegir-video":
+                self._json(app.pick_video())
+            elif path == "/api/importar":
+                self._json(app.start_import(body))
+            elif m := re.fullmatch(r"/api/calibrar/([^/]+)/(preparar|guardar)", path):
+                name, action = m.groups()
+                if not actions.NAME_RE.match(name):
+                    self._json({"error": "No encuentro ese partido."}, HTTPStatus.NOT_FOUND)
+                elif action == "preparar":
+                    self._json(app.start_prepare(name, body))
+                else:
+                    self._json(app.start_save(name, body))
+            else:
+                self._json({"error": "No encontrado."}, HTTPStatus.NOT_FOUND)
 
         def _serve_file(self, file: Path) -> None:
             size = file.stat().st_size
@@ -193,10 +352,10 @@ def make_handler(work_dir: Path, allowed_hosts: frozenset[str]) -> type[BaseHTTP
     return Handler
 
 
-def create_server(work_dir: Path, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
+def create_server(settings: Settings, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
     """Server bound to this computer only. ``port`` 0 picks a free one (tests)."""
     server = ThreadingHTTPServer((HOST, port), BaseHTTPRequestHandler)
     real_port = server.server_address[1]
     hosts = frozenset({f"127.0.0.1:{real_port}", f"localhost:{real_port}"})
-    server.RequestHandlerClass = make_handler(work_dir, hosts)
+    server.RequestHandlerClass = make_handler(WebApp(settings), hosts)
     return server
