@@ -900,7 +900,7 @@ def web_cmd(
 
     settings = _settings_or_exit(config)
     try:
-        server = create_server(settings.paths.work_dir, port)
+        server = create_server(settings, port)
     except OSError:
         typer.echo(
             f"El puerto {port} está ocupado. Prueba con otro: padel web --puerto 8001", err=True

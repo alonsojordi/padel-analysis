@@ -300,3 +300,6 @@ punto (decisión pendiente del usuario).
 
 ## Web local v1, iteración (a): lista de partidos e informe (14 dic 2026)
 `uv run padel web` arranca un servidor solo con la biblioteca estándar de Python (sin dependencias nuevas), ligado a `127.0.0.1`, y abre el navegador. Muestra la lista de partidos de la carpeta de trabajo y su informe con mapas de calor y clips (con salto de posición en los vídeos). Solo se sirven el informe, `heatmaps/` y `clips/`; posiciones, audio y el resto de la carpeta no se exponen. Se rechazan peticiones con un `Host` que no sea local. Tests con datos sintéticos en `tests/test_web.py`.
+
+## Web local v1, iteración (b): nuevo partido y calibración (14 dic 2026)
+En la web: "Nuevo partido" (elegir vídeo con el selector de Windows o de la lista de `videos_dir`, nombre y jugadores opcionales) importa el vídeo y lleva a "Calibrar la pista": si la pista se detecta sola con fiabilidad se enseña para confirmarla; si no, se marcan 4 puntos (o 12 si no se ven las líneas pintadas) con lupa y se pueden arrastrar para afinar. Usa las mismas funciones que `padel calibrate`. La web nunca recibe rutas del disco (solo un código por vídeo) y las peticiones de escritura exigen una cabecera propia y origen local. La lista oculta las carpetas que no son partidos (`_…`). Pendiente en (c): procesar el partido desde la web.

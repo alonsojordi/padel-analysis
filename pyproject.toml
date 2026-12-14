@@ -44,6 +44,7 @@ ignore = []
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S108", "S603", "S607"]
+"src/padel/web/pages.py" = ["E501"]  # HTML and JavaScript in strings
 
 [tool.mypy]
 strict = true

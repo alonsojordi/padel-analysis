@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from padel.config import PathsConfig, Settings
 from padel.web.server import create_server, list_matches, parse_range, resolve_public_file
 
 
@@ -23,13 +24,19 @@ def _make_work(tmp_path: Path) -> Path:
     pending.mkdir()
     (pending / "match.json").write_text("{}", encoding="utf-8")
     (work / "otra-cosa").mkdir()
+    hidden = work / "_v0_orig"
+    hidden.mkdir()
+    (hidden / "match.json").write_text("{}", encoding="utf-8")
     (tmp_path / "secreto.txt").write_text("fuera", encoding="utf-8")
     return work
 
 
 def test_list_matches(tmp_path: Path) -> None:
     got = list_matches(_make_work(tmp_path))
-    assert [(e.name, e.ready) for e in got] == [("2026-01-02", True), ("2026-01-01", False)]
+    assert [(e.name, e.ready, e.calibrated) for e in got] == [
+        ("2026-01-02", True, False),
+        ("2026-01-01", False, False),
+    ]
     assert list_matches(tmp_path / "no-existe") == []
 
 
@@ -56,7 +63,9 @@ def test_parse_range() -> None:
 
 @pytest.fixture
 def base_url(tmp_path: Path) -> Iterator[str]:
-    server = create_server(_make_work(tmp_path), 0)
+    work = _make_work(tmp_path)
+    paths = PathsConfig(videos_dir=tmp_path / "v", work_dir=work, models_dir=tmp_path / "m")
+    server = create_server(Settings(paths=paths), 0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -124,3 +133,48 @@ def test_not_found(base_url: str, path: str) -> None:
 def test_rejects_foreign_host(base_url: str) -> None:
     status, _, _ = _get(base_url + "/", {"Host": "malo.example"})
     assert status == 403
+
+
+def _post(url: str, body: object, headers: dict[str, str] | None = None) -> tuple[int, dict]:  # type: ignore[type-arg]
+    import json
+
+    hdrs = {"X-Padel": "1", "Content-Type": "application/json", **(headers or {})}
+    req = urllib.request.Request(url, json.dumps(body).encode(), hdrs, method="POST")  # noqa: S310
+    try:
+        with urllib.request.urlopen(req) as r:  # noqa: S310
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_post_needs_header_and_local_origin(base_url: str) -> None:
+    import json
+
+    req = urllib.request.Request(  # noqa: S310
+        base_url + "/api/importar", b"{}", {"Content-Type": "application/json"}, method="POST"
+    )
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(req)  # noqa: S310
+    assert exc.value.code == 403
+    status, _ = _post(base_url + "/api/importar", {}, {"Origin": "http://malo.example"})
+    assert status == 403
+    status, body = _post(base_url + "/api/importar", {})
+    assert status == 200 and "error" in body
+    assert json.dumps(body)  # plain JSON
+
+
+def test_pages_and_job_state(base_url: str) -> None:
+    for path in ("/nuevo", "/calibrar/2026-01-01"):
+        status, body, _ = _get(base_url + path)
+        assert status == 200 and b"<script>" in body
+    status, _, _ = _get(base_url + "/calibrar/..%2Fx")
+    assert status == 404
+    status, body, _ = _get(base_url + "/api/trabajos/nada")
+    assert b"error" in body
+    status, body, _ = _get(base_url + "/")
+    assert b"Calibrar" in body and b"_v0_orig" not in body
+
+
+def test_unknown_video_token_is_refused(base_url: str) -> None:
+    status, body = _post(base_url + "/api/importar", {"video": "../../etc/passwd"})
+    assert status == 200 and body["error"]
