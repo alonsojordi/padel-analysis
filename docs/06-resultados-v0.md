@@ -297,3 +297,6 @@ Causa principal de la baja cobertura: en 14 de 20 puntos no se ve ningún bote t
 antes de sacar, dentro del tramo final del punto. **Conclusión:** con el seguimiento de bola actual no
 es fiable; el informe no usa ganadores. Mejorar exige más ajuste fino de la bola en los finales de
 punto (decisión pendiente del usuario).
+
+## Web local v1, iteración (a): lista de partidos e informe (14 dic 2026)
+`uv run padel web` arranca un servidor solo con la biblioteca estándar de Python (sin dependencias nuevas), ligado a `127.0.0.1`, y abre el navegador. Muestra la lista de partidos de la carpeta de trabajo y su informe con mapas de calor y clips (con salto de posición en los vídeos). Solo se sirven el informe, `heatmaps/` y `clips/`; posiciones, audio y el resto de la carpeta no se exponen. Se rechazan peticiones con un `Host` que no sea local. Tests con datos sintéticos en `tests/test_web.py`.

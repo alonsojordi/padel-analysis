@@ -885,6 +885,39 @@ def report_cmd(
         webbrowser.open(path.as_uri())
 
 
+@app.command("web")
+def web_cmd(
+    port: Annotated[int, typer.Option("--puerto", help="Puerto local de la web.")] = 8000,
+    open_browser: Annotated[
+        bool, typer.Option("--abrir/--no-abrir", help="Abrir el navegador al arrancar.")
+    ] = True,
+    config: ConfigOption = None,
+) -> None:
+    """Abre la web local: lista de partidos e informes. Solo se puede ver desde este ordenador."""
+    import webbrowser
+
+    from padel.web.server import create_server
+
+    settings = _settings_or_exit(config)
+    try:
+        server = create_server(settings.paths.work_dir, port)
+    except OSError:
+        typer.echo(
+            f"El puerto {port} está ocupado. Prueba con otro: padel web --puerto 8001", err=True
+        )
+        raise typer.Exit(code=1) from None
+    url = f"http://localhost:{server.server_address[1]}/"
+    typer.echo(f"Web abierta en {url}  (pulsa Ctrl+C para cerrarla)")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        typer.echo("Web cerrada.")
+    finally:
+        server.server_close()
+
+
 @app.command("informe-completo")
 def full_report_cmd(
     nombre: Annotated[str, typer.Argument(help="Nombre de la carpeta del informe.")],
