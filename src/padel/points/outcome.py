@@ -29,6 +29,7 @@ HIT_EXCLUDE_S = 0.08  # a direction change next to an audio hit is the racket, n
 COURT_MARGIN_M = 0.3
 NET_Y = 10.0
 NET_DOUBT_M = 0.8  # a bounce this close to the net is too close to call
+SHORT_POINT_S = 6.0
 MIN_SEEN = 8  # ball positions needed in the window
 
 
@@ -79,34 +80,110 @@ def find_bounces(
     return out
 
 
+def find_kinks(
+    t: FloatArray,
+    x: FloatArray,
+    y: FloatArray,
+    exclude: list[float],
+    window_s: float = 0.1,
+    min_speed: float = 150.0,
+    min_angle_deg: float = 100.0,
+) -> list[float]:
+    """Times where the ball turns sharply and is not at a bounce or an audio hit.
+
+    A bounce only flips the vertical movement; a wall or fence contact turns the whole direction
+    of travel. Used only to doubt a point, never to decide one (image speed in px/s).
+    """
+    out: list[float] = []
+    for i in range(len(t)):
+        if any(abs(t[i] - e) < 2 * window_s for e in exclude):
+            continue
+        before = (t >= t[i] - window_s) & (t < t[i])
+        after = (t > t[i]) & (t <= t[i] + window_s)
+        if before.sum() < 2 or after.sum() < 2:
+            continue
+        v1 = np.array([x[i] - x[before].mean(), y[i] - y[before].mean()]) / window_s
+        v2 = np.array([x[after].mean() - x[i], y[after].mean() - y[i]]) / window_s
+        n1, n2 = float(np.hypot(*v1)), float(np.hypot(*v2))
+        if n1 < min_speed or n2 < min_speed:
+            continue
+        cos = float(np.dot(v1, v2) / (n1 * n2))
+        if np.degrees(np.arccos(np.clip(cos, -1.0, 1.0))) >= min_angle_deg and (
+            not out or t[i] - out[-1] > MERGE_S
+        ):
+            out.append(float(t[i]))
+    return out
+
+
+def _in_court(cx: float, cy: float) -> bool:
+    return (
+        -COURT_MARGIN_M <= cx <= 10 + COURT_MARGIN_M
+        and -COURT_MARGIN_M <= cy <= 20 + COURT_MARGIN_M
+    )
+
+
+def _side(cy: float) -> str:
+    return "near" if cy < NET_Y else "far"
+
+
 def decide(
     bounces: list[tuple[float, float, float]],
     hits: FloatArray,
     point_end: float,
     seen: int,
+    kinks: list[float] | None = None,
+    hitter: str | None = None,
+    point_start: float | None = None,
 ) -> Outcome:
-    """``bounces`` are (time, court x, court y) in metres. Pure rule, no video."""
+    """Who loses the point, by the FIP Reglas del Pádel (see ``docs/decisiones/0010``).
+
+    ``bounces`` are (time, court x, court y) in metres; ``hitter`` is ``near``/``far`` for the
+    last audio hit. Pure rule, no video. Anything the video cannot show is left undetermined.
+    """
     if seen < MIN_SEEN:
         return Outcome(None, "casi no se ve la bola", 0.0)
-    if not bounces:
-        return Outcome(None, "no se ve ningún bote", 0.0)
-    t, cx, cy = bounces[-1]
-    late = hits[(hits > t + HIT_EXCLUDE_S) & (hits <= point_end + AFTER_S)] if len(hits) else hits
-    if len(late):
-        return Outcome(None, "hay un golpe después del último bote", 0.0, t, cx, cy)
-    inside = (
-        -COURT_MARGIN_M <= cx <= 10 + COURT_MARGIN_M
-        and -COURT_MARGIN_M <= cy <= 20 + COURT_MARGIN_M
-    )
+    if point_start is not None and len(hits):
+        n_hits = int(np.sum((hits >= point_start - 1.0) & (hits <= point_end + AFTER_S)))
+        if n_hits <= 2 and point_end - point_start < SHORT_POINT_S:
+            return Outcome(
+                None, "punto muy corto: posible saque fallado o repetido (R. 7, 9, 13q)", 0.0
+            )
+    last_hit = float(hits[hits <= point_end + AFTER_S].max()) if len(hits) else None
+    after = [b for b in bounces if last_hit is None or b[0] > last_hit + HIT_EXCLUDE_S]
+    if not after:
+        return Outcome(None, "no se ve ningún bote tras el último golpe", 0.0)
+    inside = [b for b in after if _in_court(b[1], b[2])]
+    first = after[0]
+    if kinks and any((last_hit is None or k > last_hit) and k < first[0] - 0.05 for k in kinks):
+        return Outcome(None, "la bola toca pared o valla antes de botar (R. 13g)", 0.0, *first)
     if not inside:
-        return Outcome(None, "el último bote cae fuera de la pista", 0.0, t, cx, cy)
+        t, cx, cy = after[-1]
+        if hitter is None:
+            return Outcome(
+                None, "la bola sale fuera y no sé quién golpeó (R. 13d, 13g)", 0.0, t, cx, cy
+            )
+        return Outcome(
+            hitter, "la bola cae fuera de la pista: pierde quien golpea (R. 13g)", 0.7, t, cx, cy
+        )
+    t, cx, cy = inside[-1]
     if abs(cy - NET_Y) < NET_DOUBT_M:
         return Outcome(None, "el último bote está pegado a la red", 0.0, t, cx, cy)
-    # the more clearly inside one half, the more sure; quiet tail after the bounce adds trust
     margin = min(abs(cy - NET_Y) / 3.0, 1.0)
     quiet = min(max(point_end - t, 0.0) / 1.0, 1.0)
     conf = round(0.5 + 0.3 * margin + 0.2 * quiet, 2)
-    return Outcome("near" if cy < NET_Y else "far", "último bote en su lado", conf, t, cx, cy)
+    return Outcome(
+        _side(cy), "último bote en su lado sin devolver (R. 13c, 13d, 13l, 14)", conf, t, cx, cy
+    )
+
+
+def hitter_side(t: FloatArray, y: FloatArray, hit_t: float, ball_court_y: float) -> str | None:
+    """Side of the player closest, in depth, to the ball when it was hit (``near``/``far``)."""
+    k = int(np.argmin(np.abs(t - hit_t)))
+    ys = y[:, k]
+    ys = ys[~np.isnan(ys)]
+    if not len(ys):
+        return None
+    return _side(float(ys[np.argmin(np.abs(ys - ball_court_y))]))
 
 
 def team_on_side(

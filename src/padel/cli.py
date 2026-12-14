@@ -915,6 +915,9 @@ def full_report_cmd(
 @app.command("resultado")
 def outcome_cmd(
     match: Annotated[str, typer.Argument(help="Partido con puntos (padel points).")],
+    sample: Annotated[
+        int, typer.Option("--muestra", help="Solo N puntos repartidos por el partido (prueba).")
+    ] = 0,
     config: ConfigOption = None,
 ) -> None:
     """Deduce quién pierde cada punto a partir del último bote de la bola (lento)."""
@@ -945,6 +948,9 @@ def outcome_cmd(
     except BallMethodError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
+    only = None
+    if 0 < sample < len(points):
+        only = {round(i * (len(points) - 1) / (sample - 1)) + 1 for i in range(sample)}
     with progress_bar("Siguiendo la bola en el final de cada punto") as report:
         rows = run_outcomes(
             match_dir,
@@ -957,6 +963,7 @@ def outcome_cmd(
             load_hits(wav),
             tracker,
             report,
+            only,
         )
     known = [r for r in rows if r.get("winner")]
     typer.echo(f"Puntos con resultado: {len(known)} de {len(rows)}")

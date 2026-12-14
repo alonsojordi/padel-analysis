@@ -25,6 +25,8 @@ from padel.points.outcome import (
     Outcome,
     decide,
     find_bounces,
+    find_kinks,
+    hitter_side,
     load_outcomes,
     outcome_row,
     save_outcomes,
@@ -47,6 +49,7 @@ def run_outcomes(
     hits: np.ndarray,
     tracker: BallTracker,
     progress: Callable[[int, int], None] | None = None,
+    only: set[int] | None = None,
 ) -> list[dict[str, object]]:
     rows = [r for r in (load_outcomes(match_dir) or []) if isinstance(r.get("point"), int)]
     done = {int(str(r["point"])) for r in rows}
@@ -57,7 +60,7 @@ def run_outcomes(
     for k, p in enumerate(points, 1):
         if progress:
             progress(k - 1, len(points))
-        if k in done:
+        if k in done or (only is not None and k not in only):
             continue
         start = max(p.end - TAIL_S, p.start)
         frames, fps = read_segment(video, start, p.end + AFTER_S - start, fps)
@@ -82,7 +85,22 @@ def run_outcomes(
         for b in bounces:
             cx, cy = homography.to_court([(b.x, b.y)])[0]
             court.append((b.t, float(cx), float(cy)))
-        outcome = decide(court, local_hits, p.end, len(seen))
+        point_hits = hits[(hits >= p.start - 1.0) & (hits <= p.end + AFTER_S)]
+        kinks = (
+            find_kinks(t, cx_img, cy_img, [b.t for b in bounces] + list(local_hits))
+            if len(t)
+            else []
+        )
+        hitter = None
+        if len(point_hits) and len(t):
+            hit_t = float(point_hits.max())
+            k_ball = int(np.argmin(np.abs(t - hit_t)))
+            if abs(t[k_ball] - hit_t) < 0.3:
+                gy = float(homography.to_court([(cx_img[k_ball], cy_img[k_ball])])[0][1])
+                hitter = hitter_side(pos.t, pos.y, hit_t, gy)
+        outcome = decide(
+            court, point_hits, p.end, len(seen), kinks=kinks, hitter=hitter, point_start=p.start
+        )
         winner = None
         if outcome.loser is not None:
             team = team_on_side(pos.t, pos.y, pairs, ids, start, p.end, near=outcome.loser == "far")
@@ -99,7 +117,7 @@ def run_outcomes(
         rows.append(outcome_row(k, p.start, p.end, outcome, winner))
         if bounces and frames:
             last = bounces[-1]
-            idx = min(max(int(round((last.t - start) * fps)), 0), len(frames) - 1)
+            idx = min(max(round((last.t - start) * fps), 0), len(frames) - 1)
             img = sample_frame(frames[idx], (last.x, last.y))
             cv2.imwrite(str(check / f"punto_{k:03d}.jpg"), img)
         rows.sort(key=lambda r: int(str(r["point"])))
