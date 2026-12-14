@@ -162,8 +162,10 @@ def test_worker_runs_all_steps_and_writes_progress(
 ) -> None:
     from padel import pipeline
     from padel.config import PathsConfig, Settings
+    from padel.players import who
 
     (tmp_path / "w" / "m1").mkdir(parents=True)
+    who.skip(tmp_path / "w" / "m1")  # identities already dealt with
     calls: list[str] = []
 
     def fake(name: str):  # type: ignore[no-untyped-def]
@@ -222,3 +224,70 @@ def test_real_worker_process_reports_error_and_stops_with_parent(tmp_path: Path)
     final = json.loads((work / "m1" / PROGRESS_FILE).read_text(encoding="utf-8"))
     assert final["state"] == "error" and "calibra" in final["error"]
     proc.stdin.close()
+
+
+def test_worker_exit_for_who_frees_the_slot(tmp_path: Path) -> None:
+    from padel.players.who import EXIT_WHO
+
+    q, launcher = _queue(tmp_path)
+    q.enqueue("a")
+    q.enqueue("b")
+    launcher.handles["a"].code = EXIT_WHO
+    launcher.handles["a"].done.set()
+    _settle(q, {"a": "who", "b": "running"})
+    with pytest.raises(QueueError):
+        q.cancel("a")  # waiting for the user is not something to cancel
+
+
+def _stub_pipeline(monkeypatch: pytest.MonkeyPatch, calls: list[str]) -> None:
+    from padel import pipeline
+
+    def fake(name: str):  # type: ignore[no-untyped-def]
+        def run(*a, **k):  # type: ignore[no-untyped-def]
+            calls.append(name)
+
+        return run
+
+    for fn in (
+        "detect_and_track",
+        "prepare_who",
+        "compute_match_metrics",
+        "find_match_points",
+        "build_report",
+    ):
+        monkeypatch.setattr(pipeline, fn, fake(fn))
+
+
+def test_worker_stops_for_who_before_metrics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from padel.config import PathsConfig, Settings
+    from padel.players.who import EXIT_WHO
+
+    (tmp_path / "w" / "m1").mkdir(parents=True)
+    calls: list[str] = []
+    _stub_pipeline(monkeypatch, calls)
+    paths = PathsConfig(videos_dir=tmp_path, work_dir=tmp_path / "w", models_dir=tmp_path)
+    assert worker.run(Settings(paths=paths), "m1") == EXIT_WHO
+    assert calls == ["detect_and_track", "prepare_who"]
+    final = json.loads((tmp_path / "w" / "m1" / PROGRESS_FILE).read_text(encoding="utf-8"))
+    assert final["state"] == "who"
+
+
+def test_worker_goes_on_once_confirmed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from padel.config import PathsConfig, Settings
+    from padel.players import who
+
+    match_dir = tmp_path / "w" / "m1"
+    match_dir.mkdir(parents=True)
+    who.skip(match_dir)
+    calls: list[str] = []
+    _stub_pipeline(monkeypatch, calls)
+    paths = PathsConfig(videos_dir=tmp_path, work_dir=tmp_path / "w", models_dir=tmp_path)
+    assert worker.run(Settings(paths=paths), "m1") == 0
+    assert calls == [
+        "detect_and_track",
+        "compute_match_metrics",
+        "find_match_points",
+        "build_report",
+    ]

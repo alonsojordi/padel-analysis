@@ -17,6 +17,7 @@ from pathlib import Path
 
 from padel import pipeline
 from padel.config import Settings
+from padel.players import who
 from padel.web.queue import PROGRESS_FILE, STEP_NAMES
 
 WRITE_EVERY_S = 0.5
@@ -56,8 +57,9 @@ class ProgressFile:
             }
         )
 
-    def finish(self, error: str = "") -> None:
-        self._write({"state": "error" if error else "done", "error": error, "step": self.step})
+    def finish(self, error: str = "", state: str = "") -> None:
+        state = state or ("error" if error else "done")
+        self._write({"state": state, "error": error, "step": self.step})
 
     def _write(self, data: dict[str, object]) -> None:
         tmp = self._dir / f"{PROGRESS_FILE}.tmp"
@@ -81,6 +83,10 @@ def run(settings: Settings, match: str) -> int:
 
     try:
         stage(0, lambda p: pipeline.detect_and_track(settings, match, p))
+        if not who.is_confirmed(match_dir):
+            pipeline.prepare_who(settings, match)
+            progress.finish("", state="who")
+            return who.EXIT_WHO
         stage(1, lambda p: pipeline.compute_match_metrics(settings, match, p))
         stage(2, lambda _p: pipeline.find_match_points(settings, match))
         stage(3, lambda p: pipeline.build_report(settings, match, p))

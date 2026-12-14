@@ -31,7 +31,11 @@ from padel import pipeline
 from padel.config import Settings
 from padel.core.match import MATCH_FILE, VIDEO_SUFFIXES, list_videos
 from padel.court.calibration import CALIBRATION_FILE, OVERLAY_FILE
-from padel.report.html import HEATMAP_DIR, REPORT_FILE
+from padel.players import who
+from padel.players.anchors import ANCHOR_DIR
+from padel.players.identity import PLAYER_IDS
+from padel.players.track_stage import load_tracks
+from padel.report.html import HEATMAP_DIR, NAMES_FILE, REPORT_FILE, load_names
 from padel.video.clips import CLIPS_DIR
 from padel.web import actions, pages
 from padel.web.jobs import Jobs
@@ -39,7 +43,7 @@ from padel.web.queue import ProcessingQueue, QueueError, subprocess_launcher
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
-_PUBLIC_DIRS = (HEATMAP_DIR, CLIPS_DIR)
+_PUBLIC_DIRS = (HEATMAP_DIR, CLIPS_DIR, ANCHOR_DIR)
 _PUBLIC_FILES = (REPORT_FILE, OVERLAY_FILE, actions.FRAME_FILE)
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 MAX_BODY = 64 * 1024
@@ -88,7 +92,11 @@ def list_matches(work_dir: Path) -> list[MatchEntry]:
 def _item(e: MatchEntry) -> str:
     name = escape(e.name, quote=True)
     if e.ready:
-        right = f'<a href="/m/{name}/">Ver informe</a>'
+        right = (
+            f'<a href="/m/{name}/">Ver informe</a> '
+            f'<button class="sec" data-act="repetir-quien" data-match="{name}">'
+            "Repetir quién es quién</button>"
+        )
     elif e.calibrated:
         right = (
             '<span class="estado">Calibrado</span> '
@@ -175,6 +183,53 @@ class WebApp:
         except (pipeline.PipelineError, QueueError) as exc:
             return {"error": str(exc)}
         return {"ok": True}
+
+    # -- who is who (A2) --------------------------------------------------------------------
+    def who_data(self, name: str) -> dict[str, object]:
+        match_dir = self.settings.paths.work_dir / name
+        if not match_dir.is_dir():
+            return {"error": "No encuentro ese partido."}
+        images = who.load_images(match_dir)
+        names = load_names(match_dir)
+        return {
+            "images": [f"/m/{name}/{ANCHOR_DIR}/{i['file']}" for i in images],
+            "names": {pid: names.get(pid, "") for pid in PLAYER_IDS},
+            "min": who.MIN_CONFIRMED,
+            "players": list(PLAYER_IDS),
+        }
+
+    def who_save(self, name: str, body: dict[str, Any]) -> dict[str, object]:
+        match_dir = self.settings.paths.work_dir / name
+        tracks = load_tracks(match_dir) if match_dir.is_dir() else None
+        if tracks is None:
+            return {"error": "Procesa antes el partido."}
+        names = actions.clean_player_names(body.get("names"))
+        if len(names) != len(PLAYER_IDS):
+            return {"error": "Escribe el nombre de los 4 jugadores."}
+        try:
+            who.save_confirmation(match_dir, tracks, body.get("answers"))
+        except who.WhoError as exc:
+            return {"error": str(exc)}
+        (match_dir / NAMES_FILE).write_text(json.dumps(names, ensure_ascii=False), encoding="utf-8")
+        return self.enqueue(name)  # goes on with the identities, metrics, points and report
+
+    def who_skip(self, name: str) -> dict[str, object]:
+        match_dir = self.settings.paths.work_dir / name
+        if not match_dir.is_dir():
+            return {"error": "No encuentro ese partido."}
+        who.skip(match_dir)
+        return self.enqueue(name)
+
+    def who_reset(self, name: str) -> dict[str, object]:
+        match_dir = self.settings.paths.work_dir / name
+        if not match_dir.is_dir():
+            return {"error": "No encuentro ese partido."}
+        if any(
+            i["match"] == name and i["state"] in ("waiting", "running") for i in self.queue.status()
+        ):
+            return {"error": "Ese partido se está procesando. Cancélalo antes."}
+        who.reset(match_dir)
+        return self.enqueue(name)
 
     def cancel(self, name: str) -> dict[str, object]:
         try:
@@ -301,6 +356,10 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                 self._text(HTTPStatus.OK, pages.calibrate_page())
             elif path == "/api/videos":
                 self._json({"videos": app.folder_videos()})
+            elif path.startswith("/quien/") and actions.NAME_RE.match(path[7:]):
+                self._text(HTTPStatus.OK, pages.who_page())
+            elif path.startswith("/api/quien/") and actions.NAME_RE.match(path[11:]):
+                self._json(app.who_data(path[11:]))
             elif path == "/api/cola":
                 self._json({"items": app.queue.status()})
             elif path.startswith("/api/trabajos/"):
@@ -356,7 +415,7 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                 self._json(app.pick_video())
             elif path == "/api/importar":
                 self._json(app.start_import(body))
-            elif m := re.fullmatch(r"/api/(calibrar|cola)/([^/]+)/(\w+)", path):
+            elif m := re.fullmatch(r"/api/(calibrar|cola|quien)/([^/]+)/(\w+)", path):
                 kind, name, action = m.groups()
                 if not actions.NAME_RE.match(name):
                     self._json({"error": "No encuentro ese partido."}, HTTPStatus.NOT_FOUND)
@@ -368,6 +427,12 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                     self._json(app.enqueue(name))
                 elif (kind, action) == ("cola", "cancelar"):
                     self._json(app.cancel(name))
+                elif (kind, action) == ("quien", "guardar"):
+                    self._json(app.who_save(name, body))
+                elif (kind, action) == ("quien", "omitir"):
+                    self._json(app.who_skip(name))
+                elif (kind, action) == ("quien", "repetir"):
+                    self._json(app.who_reset(name))
                 else:
                     self._json({"error": "No encontrado."}, HTTPStatus.NOT_FOUND)
             else:
