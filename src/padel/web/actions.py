@@ -15,7 +15,7 @@ from typing import Any
 
 import cv2
 
-from padel.core.match import MatchInfo, ingest, load_match, source_video
+from padel.core.match import MatchInfo, ingest, load_match
 from padel.court.autocal import AutoCalibrationError, DetectedLine, draw_detections
 from padel.court.calibration import (
     DEBUG_FILE,
@@ -34,10 +34,10 @@ from padel.court.calibration import (
 from padel.court.geometry import KEYPOINT_LABELS, KEYPOINTS, KeypointName, Point
 from padel.court.homography import CalibrationError
 from padel.court.manual_ui import ORDER
+from padel.pipeline import PipelineError, calibration_key, open_match_video
 from padel.players.identity import PLAYER_IDS
 from padel.points.audio import AUDIO_FILE, extract_audio
 from padel.report.html import NAMES_FILE
-from padel.video.frames import OriginalVideo, ProxyVideo, VideoSource
 from padel.video.probe import ProbeError, ToolMissingError
 from padel.video.proxy import ProxyError, ProxySettings
 
@@ -45,6 +45,7 @@ FRAME_FILE = "calibration_frame.jpg"  # median frame shown to mark the court
 MIN_MANUAL_POINTS = 4
 NAME_RE = re.compile(r"^\w[\w.-]{0,60}$")
 EXPECTED_ERRORS = (
+    PipelineError,
     ToolMissingError,
     ProbeError,
     ProxyError,
@@ -55,7 +56,7 @@ EXPECTED_ERRORS = (
 )
 
 
-class ActionError(Exception):
+class ActionError(PipelineError):
     """Problem the user can understand. The message is shown as is (no paths)."""
 
 
@@ -112,19 +113,6 @@ def import_video(
     return {"match": info.name, "already": False}
 
 
-def open_match_video(info: MatchInfo, match_dir: Path, videos_dir: Path) -> VideoSource:
-    original = source_video(info, videos_dir)
-    if original is not None:
-        return OriginalVideo(original, info.source)
-    if info.proxy is not None and (match_dir / info.proxy.file).is_file():
-        return ProxyVideo(match_dir / info.proxy.file, info.proxy.digest)
-    raise ActionError("No encuentro el vídeo original. Déjalo en la carpeta de vídeos.")
-
-
-def calibration_key(info: MatchInfo, video: VideoSource) -> str:
-    return info.proxy.digest if info.proxy is not None else video.digest()
-
-
 def _load(work_dir: Path, name: str) -> tuple[Path, MatchInfo]:
     match_dir = work_dir / name
     info = load_match(match_dir) if match_dir.is_dir() else None
@@ -141,7 +129,7 @@ def prepare_calibration(
     If the automatic result is reliable (and ``manual`` is not asked) it is saved straight away.
     """
     match_dir, info = _load(work_dir, name)
-    video = open_match_video(info, match_dir, videos_dir)
+    video = open_match_video(videos_dir, match_dir, info)
     key = calibration_key(info, video)
     frames = read_frames(video)
     background = median_frame(frames)
@@ -200,7 +188,7 @@ def clean_clicks(raw: object, size: tuple[int, int]) -> dict[KeypointName, Point
 def save_clicks(work_dir: Path, videos_dir: Path, name: str, raw_points: object) -> dict[str, Any]:
     """Calibrate with the points marked on the page and save the result."""
     match_dir, info = _load(work_dir, name)
-    video = open_match_video(info, match_dir, videos_dir)
+    video = open_match_video(videos_dir, match_dir, info)
     key = calibration_key(info, video)
     frames = read_frames(video)
     background = median_frame(frames)

@@ -56,13 +56,65 @@ def _page(title: str, body: str, script: str = "") -> str:
     )
 
 
+INDEX_JS = """
+var rows={};
+document.querySelectorAll('li[data-match]').forEach(function(li){
+  rows[li.dataset.match]={li:li,st:li.querySelector('.st'),orig:li.querySelector('.st').innerHTML,
+    ready:li.dataset.ready==='1'}});
+function fmt(s){
+  if(s==null)return 'calculando…';
+  var m=Math.round(s/60);if(m<2)return 'menos de 2 min';
+  if(m<60)return 'unos '+m+' min';
+  var h=Math.floor(m/60);return 'unos '+h+' h '+(m%60)+' min';
+}
+function el(tag,text,cls){var e=document.createElement(tag);if(text)e.textContent=text;
+  if(cls)e.className=cls;return e}
+function btn(text,act,match,sec){var b=el('button',text,sec?'sec':'');
+  b.onclick=function(){api('/api/cola/'+match+'/'+act).then(refresh)};return b}
+function render(it){
+  var r=rows[it.match];if(!r||r.ready)return;
+  var st=r.st;st.innerHTML='';
+  if(it.state==='waiting'){st.appendChild(el('span','En cola','estado'));
+    st.appendChild(btn('Cancelar','cancelar',it.match,true))}
+  else if(it.state==='running'){
+    var t='Paso '+(it.step+1)+' de '+it.steps+' · '+it.step_name+' · '+it.percent+' % · quedan '+fmt(it.eta_s);
+    if(it.resumed)t='Continúa tras un corte · '+t;
+    var bar=el('div');bar.style.cssText='background:#e4e8ee;border-radius:6px;height:8px;width:260px;margin:4px 0';
+    var fill=el('div');fill.style.cssText='background:#0b5cad;height:8px;border-radius:6px;width:'+it.percent+'%';
+    bar.appendChild(fill);var box=el('span');box.appendChild(el('span',t,'estado'));
+    box.appendChild(el('br'));box.appendChild(bar);st.appendChild(box);
+    st.appendChild(btn('Cancelar','cancelar',it.match,true))}
+  else if(it.state==='error'){st.appendChild(el('span',it.error,'estado err'));
+    st.appendChild(btn('Reintentar','encolar',it.match))}
+  else if(it.state==='cancelled'){
+    st.appendChild(el('span','Cancelado (lo ya calculado se conserva)','estado'));
+    st.appendChild(btn('Continuar','encolar',it.match))}
+  else if(it.state==='done'){location.reload()}
+}
+var last={};
+function refresh(){
+  fetch('/api/cola').then(function(r){return r.json()}).then(function(d){
+    var seen={};
+    d.items.forEach(function(it){seen[it.match]=1;render(it)});
+    Object.keys(rows).forEach(function(k){
+      if(!seen[k]&&!rows[k].ready){rows[k].st.innerHTML=rows[k].orig;bind(rows[k].st)}});
+  }).catch(function(){});
+}
+function bind(root){root.querySelectorAll('button[data-act]').forEach(function(b){
+  b.onclick=function(){api('/api/cola/'+b.dataset.match+'/'+b.dataset.act).then(function(r){
+    document.getElementById('msg').textContent=r.error||'';refresh()})}})}
+bind(document);refresh();setInterval(refresh,3000);
+"""
+
+
 def index_page(items_html: str) -> str:
     body = (
         '<div class="top"><h1>Mis partidos</h1>'
         '<a class="btn" href="/nuevo" style="color:#fff">Nuevo partido</a></div>'
+        '<p id="msg" class="msg err"></p>'
         f"{items_html}"
     )
-    return _page("Mis partidos", body)
+    return _page("Mis partidos", body, INDEX_JS)
 
 
 NEW_BODY = """
