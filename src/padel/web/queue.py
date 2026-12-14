@@ -26,6 +26,8 @@ from padel.web.power import keep_awake
 
 QUEUE_FILE = "cola.json"
 PROGRESS_FILE = "progreso.json"
+# Share of the total time of each step, measured on a real match (detection dominates).
+STEP_WEIGHTS = (0.85, 0.01, 0.01, 0.13)
 STEP_NAMES = (
     "Buscando jugadores",
     "Calculando metros y mapas de calor",
@@ -100,6 +102,17 @@ def read_progress(match_dir: Path) -> dict[str, object] | None:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def total_eta_seconds(step: int, done: float, total: float, step_eta: float | None) -> float | None:
+    """Time left in the whole job. Detection (step 0) dominates and is the only long step before
+    the clips, so while it runs the later steps are added in proportion to their weights."""
+    if step_eta is None:
+        return None
+    if step != 0 or total <= 0 or done >= total:
+        return step_eta
+    unit = step_eta / (STEP_WEIGHTS[0] * (1 - done / total))  # seconds per whole job
+    return step_eta + unit * sum(STEP_WEIGHTS[1:])
 
 
 def _num(progress: dict[str, object], key: str) -> float | None:
@@ -206,12 +219,13 @@ class ProcessingQueue:
                 progress = read_progress(self._work / item.match) or {}
                 step = int(_num(progress, "step") or 0)
                 done, total = _num(progress, "done") or 0.0, _num(progress, "total") or 0.0
+                step_eta = eta_seconds(progress, now)
                 entry.update(
                     step=step,
                     steps=len(STEP_NAMES),
                     step_name=STEP_NAMES[min(step, len(STEP_NAMES) - 1)],
                     percent=round(100 * done / total) if total else 0,
-                    eta_s=eta_seconds(progress, now),
+                    eta_s=total_eta_seconds(step, done, total, step_eta),
                 )
             out.append(entry)
         return out

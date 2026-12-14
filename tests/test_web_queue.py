@@ -140,8 +140,8 @@ def test_status_shows_progress_and_eta(tmp_path: Path) -> None:
     (tmp_path / "a" / PROGRESS_FILE).write_text(json.dumps(prog), encoding="utf-8")
     entry = q.status(now=1100.0)[0]
     assert entry["percent"] == 30 and entry["step_name"] == "Buscando jugadores"
-    # 20 chunks in 100 s -> 70 left at 5 s each
-    assert entry["eta_s"] == pytest.approx(350.0)
+    # 20 chunks in 100 s -> 70 left at 5 s each = 350 s; the later steps add their share (15 %)
+    assert entry["eta_s"] == pytest.approx(350.0 + 350.0 / (0.85 * 0.7) * 0.15)
 
 
 def test_eta_unknown_until_progress_is_made() -> None:

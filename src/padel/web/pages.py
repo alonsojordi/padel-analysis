@@ -77,7 +77,7 @@ function render(it){
   if(it.state==='waiting'){st.appendChild(el('span','En cola','estado'));
     st.appendChild(btn('Cancelar','cancelar',it.match,true))}
   else if(it.state==='running'){
-    var t='Paso '+(it.step+1)+' de '+it.steps+' · '+it.step_name+' · '+it.percent+' % · quedan '+fmt(it.eta_s);
+    var t='Paso '+(it.step+1)+' de '+it.steps+' · '+it.step_name+(it.eta_s==null?' · calculando…':' · '+it.percent+' % del paso · quedan '+fmt(it.eta_s));
     if(it.resumed)t='Continúa tras un corte · '+t;
     var bar=el('div');bar.style.cssText='background:#e4e8ee;border-radius:6px;height:8px;width:260px;margin:4px 0';
     var fill=el('div');fill.style.cssText='background:#0b5cad;height:8px;border-radius:6px;width:'+it.percent+'%';

@@ -303,3 +303,11 @@ punto (decisión pendiente del usuario).
 
 ## Web local v1, iteración (b): nuevo partido y calibración (14 dic 2026)
 En la web: "Nuevo partido" (elegir vídeo con el selector de Windows o de la lista de `videos_dir`, nombre y jugadores opcionales) importa el vídeo y lleva a "Calibrar la pista": si la pista se detecta sola con fiabilidad se enseña para confirmarla; si no, se marcan 4 puntos (o 12 si no se ven las líneas pintadas) con lupa y se pueden arrastrar para afinar. Usa las mismas funciones que `padel calibrate`. La web nunca recibe rutas del disco (solo un código por vídeo) y las peticiones de escritura exigen una cabecera propia y origen local. La lista oculta las carpetas que no son partidos (`_…`). Pendiente en (c): procesar el partido desde la web.
+
+## Web local v1, tarea A1: procesar desde la web (14 dic 2026)
+`padel web` ya procesa partidos: botón «Procesar» en la lista, cola con un solo trabajo pesado a la vez (`cola.json` en la carpeta de trabajo), cada partido en su propio proceso (`padel.web.worker`), progreso en `progreso.json` del partido, tiempo restante, cancelar y reanudar. El código de `process`, `metrics`, `points` y `report` pasó a `src/padel/pipeline.py` (la CLI y la web usan las mismas funciones). Los clips se envían por trozos de 256 KB y los códigos de vídeo caducan a los 30 min. Mientras procesa, el portátil no se suspende y el proceso corre con prioridad baja.
+
+Medido en el portátil del autor (copia de un partido procesado de 17 min):
+- Banco de regresión (`padel regresion --procesar`): sin cambios; identidades 96, 98, 86 y 90 %.
+- Partido de 17 min por la web hasta el informe: ≈55 min (47 buscando jugadores, 8 creando 34 clips). Extrapolado a 90 min: ≈4 h 50 min (calculado, no medido). Supera el límite de 4 h; el autor decidió dejarlo así y usar la cola nocturna.
+- Cancelar: detiene el trabajo al instante y se puede continuar. Cerrar la web a mitad: el proceso se detiene en menos de 1 s y al abrirla continúa solo.
