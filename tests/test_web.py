@@ -1,0 +1,126 @@
+import threading
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from padel.web.server import create_server, list_matches, parse_range, resolve_public_file
+
+
+def _make_work(tmp_path: Path) -> Path:
+    work = tmp_path / "work"
+    ready = work / "2026-01-02"
+    (ready / "clips").mkdir(parents=True)
+    (ready / "heatmaps").mkdir()
+    (ready / "report.html").write_text("<html>informe</html>", encoding="utf-8")
+    (ready / "clips" / "punto-01.mp4").write_bytes(bytes(range(100)))
+    (ready / "heatmaps" / "J1_real.jpg").write_bytes(b"jpg")
+    (ready / "positions.npz").write_bytes(b"secreto")
+    (ready / "player_names.json").write_text('{"J1": "Nombre"}', encoding="utf-8")
+    pending = work / "2026-01-01"
+    pending.mkdir()
+    (pending / "match.json").write_text("{}", encoding="utf-8")
+    (work / "otra-cosa").mkdir()
+    (tmp_path / "secreto.txt").write_text("fuera", encoding="utf-8")
+    return work
+
+
+def test_list_matches(tmp_path: Path) -> None:
+    got = list_matches(_make_work(tmp_path))
+    assert [(e.name, e.ready) for e in got] == [("2026-01-02", True), ("2026-01-01", False)]
+    assert list_matches(tmp_path / "no-existe") == []
+
+
+def test_resolve_only_public_files(tmp_path: Path) -> None:
+    work = _make_work(tmp_path)
+    assert resolve_public_file(work, "2026-01-02", "") is not None
+    assert resolve_public_file(work, "2026-01-02", "clips/punto-01.mp4") is not None
+    assert resolve_public_file(work, "2026-01-02", "heatmaps/J1_real.jpg") is not None
+    for rel in ("positions.npz", "player_names.json", "clips/../positions.npz", "../x", "clips"):
+        assert resolve_public_file(work, "2026-01-02", rel) is None
+    for name in ("..", ".", "a/b", "a\\b", ""):
+        assert resolve_public_file(work, name, "report.html") is None
+
+
+def test_parse_range() -> None:
+    assert parse_range("bytes=0-9", 100) == (0, 9)
+    assert parse_range("bytes=90-", 100) == (90, 99)
+    assert parse_range("bytes=-10", 100) == (90, 99)
+    assert parse_range("bytes=0-999", 100) == (0, 99)
+    assert parse_range("bytes=100-", 100) is None
+    assert parse_range("bytes=5-2", 100) is None
+    assert parse_range("items=0-1", 100) is None
+
+
+@pytest.fixture
+def base_url(tmp_path: Path) -> Iterator[str]:
+    server = create_server(_make_work(tmp_path), 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def _get(url: str, headers: dict[str, str] | None = None) -> tuple[int, bytes, dict[str, str]]:
+    req = urllib.request.Request(url, headers=headers or {})  # noqa: S310
+    try:
+        with urllib.request.urlopen(req) as r:  # noqa: S310
+            return r.status, r.read(), dict(r.headers)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), dict(e.headers)
+
+
+def test_index_and_report(base_url: str) -> None:
+    status, body, _ = _get(base_url + "/")
+    assert status == 200
+    assert b"Ver informe" in body and b"2026-01-02" in body
+    status, body, hdrs = _get(base_url + "/m/2026-01-02/")
+    assert (status, body) == (200, b"<html>informe</html>")
+    assert hdrs["X-Content-Type-Options"] == "nosniff"
+    assert "Content-Security-Policy" in hdrs
+
+
+def test_redirect_without_slash(base_url: str) -> None:
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a: object, **k: object) -> None:
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        opener.open(base_url + "/m/2026-01-02")
+    assert exc.value.code == 301
+    assert exc.value.headers["Location"] == "/m/2026-01-02/"
+
+
+def test_clip_with_range(base_url: str) -> None:
+    status, body, hdrs = _get(
+        base_url + "/m/2026-01-02/clips/punto-01.mp4", {"Range": "bytes=10-19"}
+    )
+    assert status == 206 and body == bytes(range(10, 20))
+    assert hdrs["Content-Range"] == "bytes 10-19/100"
+    status, _, _ = _get(base_url + "/m/2026-01-02/clips/punto-01.mp4", {"Range": "bytes=500-"})
+    assert status == 416
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/m/2026-01-02/positions.npz",
+        "/m/2026-01-02/player_names.json",
+        "/m/2026-01-02/../../secreto.txt",
+        "/m/2026-01-02/%2e%2e/%2e%2e/secreto.txt",
+        "/m/2026-01-01/",
+        "/otra",
+    ],
+)
+def test_not_found(base_url: str, path: str) -> None:
+    status, _, _ = _get(base_url + path)
+    assert status == 404
+
+
+def test_rejects_foreign_host(base_url: str) -> None:
+    status, _, _ = _get(base_url + "/", {"Host": "malo.example"})
+    assert status == 403
