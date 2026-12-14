@@ -12,7 +12,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from padel.ball.classical import BallTracker
+from padel.ball.classical import BallTracker, Image
 from padel.ball.stage import read_segment, sample_frame
 from padel.court.homography import Homography
 from padel.court.stabilise import CameraMotion
@@ -36,6 +36,7 @@ from padel.points.segment import Point
 from padel.video.frames import VideoSource
 
 CHECK_DIR = "outcome_check"
+TRACKS_DIR = "outcome_tracks"  # ball track of each point, so rules can be rerun without video
 
 
 def run_outcomes(
@@ -57,18 +58,26 @@ def run_outcomes(
     ids = tuple(PLAYER_IDS)
     check = match_dir / CHECK_DIR
     check.mkdir(exist_ok=True)
+    tracks_dir = match_dir / TRACKS_DIR
+    tracks_dir.mkdir(exist_ok=True)
     for k, p in enumerate(points, 1):
         if progress:
             progress(k - 1, len(points))
         if k in done or (only is not None and k not in only):
             continue
         start = max(p.end - TAIL_S, p.start)
-        frames, fps = read_segment(video, start, p.end + AFTER_S - start, fps)
-        obs = tracker.track(frames)
-        seen = [o for o in obs if o.seen]
-        t = np.array([start + o.frame / fps for o in seen])
-        xs = np.array([o.x for o in seen])
-        ys = np.array([o.y for o in seen])
+        frames: list[Image] = []
+        cache = tracks_dir / f"punto_{k:03d}.npz"
+        if cache.is_file():
+            data = np.load(cache)
+            t, xs, ys = data["t"], data["x"], data["y"]
+        else:
+            frames, fps = read_segment(video, start, p.end + AFTER_S - start, fps)
+            seen = [o for o in tracker.track(frames) if o.seen]
+            t = np.array([start + o.frame / fps for o in seen])
+            xs = np.array([o.x for o in seen])
+            ys = np.array([o.y for o in seen])
+            np.savez(cache, t=t, x=xs, y=ys)
         if len(t) and motion is not None:
             fixed = np.array(
                 [
@@ -99,7 +108,7 @@ def run_outcomes(
                 gy = float(homography.to_court([(cx_img[k_ball], cy_img[k_ball])])[0][1])
                 hitter = hitter_side(pos.t, pos.y, hit_t, gy)
         outcome = decide(
-            court, point_hits, p.end, len(seen), kinks=kinks, hitter=hitter, point_start=p.start
+            court, point_hits, p.end, len(t), kinks=kinks, hitter=hitter, point_start=p.start
         )
         winner = None
         if outcome.loser is not None:

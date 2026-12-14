@@ -30,6 +30,8 @@ COURT_MARGIN_M = 0.3
 NET_Y = 10.0
 NET_DOUBT_M = 0.8  # a bounce this close to the net is too close to call
 SHORT_POINT_S = 6.0
+MAX_FLIGHT_S = 2.5  # a bounce later than this after the last hit is not play (ball picked up)
+PLANE_MARGIN_M = 2.0  # farther outside the court than this, the position is a ball in the air
 MIN_SEEN = 8  # ball positions needed in the window
 
 
@@ -115,11 +117,8 @@ def find_kinks(
     return out
 
 
-def _in_court(cx: float, cy: float) -> bool:
-    return (
-        -COURT_MARGIN_M <= cx <= 10 + COURT_MARGIN_M
-        and -COURT_MARGIN_M <= cy <= 20 + COURT_MARGIN_M
-    )
+def _in_court(cx: float, cy: float, margin: float = COURT_MARGIN_M) -> bool:
+    return -margin <= cx <= 10 + margin and -margin <= cy <= 20 + margin
 
 
 def _side(cy: float) -> str:
@@ -149,11 +148,21 @@ def decide(
                 None, "punto muy corto: posible saque fallado o repetido (R. 7, 9, 13q)", 0.0
             )
     last_hit = float(hits[hits <= point_end + AFTER_S].max()) if len(hits) else None
-    after = [b for b in bounces if last_hit is None or b[0] > last_hit + HIT_EXCLUDE_S]
+    after = [
+        b
+        for b in bounces
+        if last_hit is None or last_hit + HIT_EXCLUDE_S < b[0] <= last_hit + MAX_FLIGHT_S
+    ]
     if not after:
         return Outcome(None, "no se ve ningún bote tras el último golpe", 0.0)
     inside = [b for b in after if _in_court(b[1], b[2])]
     first = after[0]
+    far_out = [b for b in after if not _in_court(b[1], b[2], PLANE_MARGIN_M)]
+    if far_out and not inside:
+        t, cx, cy = far_out[-1]
+        return Outcome(
+            None, "la bola va por el aire fuera de la pista: sin posición fiable", 0.0, t, cx, cy
+        )
     if kinks and any((last_hit is None or k > last_hit) and k < first[0] - 0.05 for k in kinks):
         return Outcome(None, "la bola toca pared o valla antes de botar (R. 13g)", 0.0, *first)
     if not inside:

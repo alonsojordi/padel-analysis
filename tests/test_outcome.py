@@ -36,9 +36,9 @@ def test_bounce_then_wall_is_still_a_good_return() -> None:  # R. 14(c)
 
 def test_ball_out_makes_the_hitter_lose() -> None:  # R. 13(g)
     hits = np.array([4.0])
-    out = decide([(5.0, 12.0, 25.0)], hits, 7.0, 50, hitter="near")
+    out = decide([(5.0, 10.8, 21.0)], hits, 7.0, 50, hitter="near")
     assert out.loser == "near"
-    assert decide([(5.0, 12.0, 25.0)], hits, 7.0, 50).loser is None
+    assert decide([(5.0, 10.8, 21.0)], hits, 7.0, 50).loser is None
 
 
 def test_wall_before_bounce_is_left_undetermined() -> None:  # R. 13(g)
@@ -72,3 +72,13 @@ def test_team_on_side_and_hitter() -> None:
     assert team_on_side(t, y, pairs, ids, 0, 9, near=False) == ("J3", "J4")
     assert hitter_side(t, y, 3.0, 14.0) == "far"
     assert hitter_side(t, y, 3.0, 5.0) == "near"
+
+
+def test_bounce_long_after_the_last_hit_is_not_play() -> None:
+    out = decide([(9.0, 5.0, 15.0)], np.array([4.0]), 12.0, 50)
+    assert out.loser is None
+
+
+def test_ball_in_the_air_far_outside_is_not_trusted() -> None:
+    out = decide([(5.0, 25.7, 12.0)], np.array([4.5]), 7.0, 50, hitter="near")
+    assert out.loser is None
