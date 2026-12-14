@@ -24,6 +24,7 @@ from padel.metrics.physical import (
 from padel.metrics.positions import Positions, load_positions
 from padel.players.identity import PLAYER_IDS
 from padel.points.segment import Point, load_points
+from padel.report.advice import Advice, pair_advice, player_advice
 from padel.report.heatmap import write_map
 from padel.report.html import HEATMAP_DIR, NAMES_FILE, REPORT_FILE, load_names, render_report
 
@@ -130,32 +131,47 @@ def point_notes(parts: list[Part]) -> list[str]:
     ]
 
 
-def player_advice(p: PlayerMetrics, names: dict[str, str]) -> list[str]:
-    """Practical tips from positioning only (no winners yet)."""
-    tips: list[str] = []
-    if p.back_pct >= 55:
-        tips.append("Trabajar la subida a la red tras un buen golpe: pasa mucho tiempo al fondo.")
-    if p.net_pct >= 40:
-        tips.append("Buen dominio de la red: cuidar el globo, porque se queda muy adelantado.")
-    if p.transition_pct >= 35:
-        tips.append(
-            "Pasa mucho tiempo en la zona intermedia, la más vulnerable: "
-            "decidir antes si sube o baja."
+def _advice_card(title: str, adv: Advice) -> str:
+    def block(cls: str, lines: list[str]) -> str:
+        return f'<ul class="{cls}">' + "".join(f"<li>{escape(t)}</li>" for t in lines) + "</ul>"
+
+    out = f'<div class="card"><h3>{escape(title)}</h3>'
+    if adv.strengths:
+        out += block("good", adv.strengths)
+    if adv.weaknesses:
+        out += block("bad", adv.weaknesses)
+    if adv.exercises:
+        out += (
+            "<p><b>Ejercicios</b></p><ul>"
+            + "".join(f"<li>{escape(t)}</li>" for t in adv.exercises)
+            + "</ul>"
         )
-    return tips
+    return out + "</div>"
 
 
-def _advice_html(total: MatchMetrics, names: dict[str, str]) -> str:
-    items = ""
-    for p in total.players:
-        tips = player_advice(p, names)
-        if tips:
-            items += (
-                f"<li><b>{escape(_name(names, p.player_id))}:</b> "
-                + " ".join(map(escape, tips))
-                + "</li>"
-            )
-    return f"<ul>{items}</ul>" if items else "<p>Sin recomendaciones claras todavía.</p>"
+def _advice_html(parts: list[Part], total: MatchMetrics, names: dict[str, str]) -> str:
+    first = parts[0].metrics
+    second = parts[1].metrics if len(parts) > 1 else None
+    cards = "".join(
+        _advice_card(_name(names, p.player_id), player_advice(i, first, second, total))
+        for i, p in enumerate(total.players)
+    )
+    pairs = "".join(
+        _advice_card(
+            f"Pareja {_name(names, q.players[0])} y {_name(names, q.players[1])}",
+            pair_advice(k, first, second, total, lambda pid: _name(names, pid)),
+        )
+        for k, q in enumerate(total.pairs)
+    )
+    note = (
+        '<p class="note">Salen de la posición y el movimiento, no de golpes ni de ganadores. '
+        "Los ejercicios son ideas de trabajo tomadas de dos documentos públicos (una sesión de "
+        "pádel de nivel 2 del Ayuntamiento de Madrid y el Libro Blanco de Metodología de Pádel "
+        "2022-23 de Escuela de Pádel); conviene que los valide un entrenador titulado.</p>"
+    )
+    return (
+        f'{note}<div class="grid">{cards}</div><h3>Por pareja</h3><div class="grid">{pairs}</div>'
+    )
 
 
 def _ul(lines: list[str]) -> str:
@@ -196,7 +212,7 @@ def extra_sections(parts: list[Part], total: MatchMetrics, names: dict[str, str]
         '<p class="note">Todavía no se indica quién gana cada punto: eso necesita seguir la bola '
         "y llegará en la siguiente versión.</p>"
     )
-    html += "<h2>Recomendaciones por jugador</h2>" + _advice_html(total, names)
+    html += "<h2>Recomendaciones por jugador</h2>" + _advice_html(parts, total, names)
     return html
 
 
