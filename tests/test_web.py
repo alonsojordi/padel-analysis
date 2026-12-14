@@ -178,3 +178,60 @@ def test_pages_and_job_state(base_url: str) -> None:
 def test_unknown_video_token_is_refused(base_url: str) -> None:
     status, body = _post(base_url + "/api/importar", {"video": "../../etc/passwd"})
     assert status == 200 and body["error"]
+
+
+def test_video_token_expires(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from padel.web import server as srv
+
+    video = tmp_path / "v.mov"
+    video.write_bytes(b"x")
+    paths = PathsConfig(videos_dir=tmp_path, work_dir=tmp_path / "w", models_dir=tmp_path)
+    app = srv.WebApp(Settings(paths=paths))
+    token = app.offer(video)["token"]
+    assert app.video_for(token) == video
+    assert app.video_for("otro") is None
+    now = srv.time.monotonic()
+    monkeypatch.setattr(srv.time, "monotonic", lambda: now + srv.TOKEN_TTL_S + 1)
+    assert app.video_for(token) is None
+
+
+def test_queue_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from padel import pipeline
+    from padel.web.queue import ProcessingQueue
+
+    class Idle:
+        def wait(self) -> int:
+            threading.Event().wait(5)
+            return 1
+
+        def terminate(self) -> None:
+            pass
+
+    work = _make_work(tmp_path)
+    queue = ProcessingQueue(work, lambda m: Idle())
+    monkeypatch.setattr(pipeline, "check_ready_to_process", lambda s, m: None)
+    paths = PathsConfig(videos_dir=tmp_path / "v", work_dir=work, models_dir=tmp_path / "m")
+    server = create_server(Settings(paths=paths), 0, queue=queue)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        assert _post(url + "/api/cola/2026-01-01/encolar", {})[1] == {"ok": True}
+        assert "error" in _post(url + "/api/cola/2026-01-01/encolar", {})[1]
+        _status, body, _ = _get(url + "/api/cola")
+        assert json.loads(body)["items"][0]["state"] == "running"
+        assert _post(url + "/api/cola/2026-01-01/cancelar", {})[1] == {"ok": True}
+        assert _post(url + "/api/cola/..%2Fx/encolar", {})[0] == 404
+        assert _post(url + "/api/cola/2026-01-01/borrar", {})[0] == 404
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_large_file_is_streamed_in_pieces(base_url: str, tmp_path: Path) -> None:
+    clip = tmp_path / "work" / "2026-01-02" / "clips" / "punto-02.mp4"
+    clip.write_bytes(bytes(range(256)) * 3000)  # 768 KB: more than one piece
+    status, body, _ = _get(base_url + "/m/2026-01-02/clips/punto-02.mp4")
+    assert status == 200 and body == clip.read_bytes()

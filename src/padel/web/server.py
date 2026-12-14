@@ -12,12 +12,14 @@ file paths: videos are referred to by a random token that the server handed out.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import mimetypes
 import re
 import secrets
 import subprocess  # file picker, run with a fixed script
 import sys
+import time
 from dataclasses import dataclass
 from html import escape
 from http import HTTPStatus
@@ -25,6 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from padel import pipeline
 from padel.config import Settings
 from padel.core.match import MATCH_FILE, VIDEO_SUFFIXES, list_videos
 from padel.court.calibration import CALIBRATION_FILE, OVERLAY_FILE
@@ -32,6 +35,7 @@ from padel.report.html import HEATMAP_DIR, REPORT_FILE
 from padel.video.clips import CLIPS_DIR
 from padel.web import actions, pages
 from padel.web.jobs import Jobs
+from padel.web.queue import ProcessingQueue, QueueError, subprocess_launcher
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
@@ -39,6 +43,8 @@ _PUBLIC_DIRS = (HEATMAP_DIR, CLIPS_DIR)
 _PUBLIC_FILES = (REPORT_FILE, OVERLAY_FILE, actions.FRAME_FILE)
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 MAX_BODY = 64 * 1024
+TOKEN_TTL_S = 30 * 60  # a video token stops working after this
+CHUNK = 256 * 1024  # files are sent in pieces of this size, never whole in memory
 PICKER_TIMEOUT_S = 600
 _CSP = (
     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
@@ -80,19 +86,23 @@ def list_matches(work_dir: Path) -> list[MatchEntry]:
 
 
 def _item(e: MatchEntry) -> str:
-    name = escape(e.name)
+    name = escape(e.name, quote=True)
     if e.ready:
         right = f'<a href="/m/{name}/">Ver informe</a>'
     elif e.calibrated:
         right = (
-            '<span class="estado">Calibrado · pendiente de procesar '
-            f'· <a href="/calibrar/{name}?repetir=1">repetir calibración</a></span>'
+            '<span class="estado">Calibrado</span> '
+            f'<button data-act="encolar" data-match="{name}">Procesar</button> '
+            f'<a href="/calibrar/{name}?repetir=1">repetir calibración</a>'
         )
     else:
         right = (
             f'<span class="estado">Falta calibrar</span> <a href="/calibrar/{name}">Calibrar</a>'
         )
-    return f"<li><span>{name}</span><span>{right}</span></li>"
+    return (
+        f'<li data-match="{name}" data-ready="{int(e.ready)}">'
+        f'<span>{escape(e.name)}</span><span class="st">{right}</span></li>'
+    )
 
 
 def render_index(entries: list[MatchEntry]) -> str:
@@ -136,15 +146,42 @@ def parse_range(header: str, size: int) -> tuple[int, int] | None:
 class WebApp:
     """State shared by the requests: settings, background jobs and the videos on offer."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, queue: ProcessingQueue | None = None) -> None:
         self.settings = settings
         self.jobs = Jobs()
-        self.videos: dict[str, Path] = {}
+        self.queue = queue or ProcessingQueue(
+            settings.paths.work_dir, subprocess_launcher(settings)
+        )
+        self._videos: dict[str, tuple[Path, float]] = {}
 
     def offer(self, path: Path) -> dict[str, str]:
+        """Hand out a random, short-lived token for a video: the page never sends paths."""
+        now = time.monotonic()
+        self._videos = {t: v for t, v in self._videos.items() if v[1] > now}
         token = secrets.token_hex(8)
-        self.videos[token] = path
+        self._videos[token] = (path, now + TOKEN_TTL_S)
         return {"token": token, "name": path.name}
+
+    def video_for(self, token: object) -> Path | None:
+        entry = self._videos.get(str(token))
+        if entry is None or entry[1] <= time.monotonic():
+            return None
+        return entry[0]
+
+    def enqueue(self, name: str) -> dict[str, object]:
+        try:
+            pipeline.check_ready_to_process(self.settings, name)
+            self.queue.enqueue(name)
+        except (pipeline.PipelineError, QueueError) as exc:
+            return {"error": str(exc)}
+        return {"ok": True}
+
+    def cancel(self, name: str) -> dict[str, object]:
+        try:
+            self.queue.cancel(name)
+        except QueueError as exc:
+            return {"error": str(exc)}
+        return {"ok": True}
 
     def folder_videos(self) -> list[dict[str, str]]:
         videos_dir = self.settings.paths.videos_dir
@@ -174,9 +211,9 @@ class WebApp:
         return self.offer(path)
 
     def start_import(self, body: dict[str, Any]) -> dict[str, Any]:
-        source = self.videos.get(str(body.get("video")))
+        source = self.video_for(body.get("video"))
         if source is None or not source.is_file():
-            return {"error": "Elige primero un vídeo."}
+            return {"error": "Elige primero un vídeo (la elección caduca a los 30 minutos)."}
         raw_name = body.get("name")
         name = str(raw_name) if isinstance(raw_name, str) and raw_name.strip() else None
         players = actions.clean_player_names(body.get("players"))
@@ -218,16 +255,21 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
         def log_message(self, format: str, *args: Any) -> None:
             """No request log: paths could carry match names."""
 
-        def _send(self, status: HTTPStatus, body: bytes, ctype: str, extra: dict[str, str]) -> None:
+        def _send_headers(
+            self, status: HTTPStatus, ctype: str, length: int, extra: dict[str, str]
+        ) -> None:
             self.send_response(status)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Length", str(length))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", _CSP)
             self.send_header("Cache-Control", "no-store")
             for k, v in extra.items():
                 self.send_header(k, v)
             self.end_headers()
+
+        def _send(self, status: HTTPStatus, body: bytes, ctype: str, extra: dict[str, str]) -> None:
+            self._send_headers(status, ctype, len(body), extra)
             if self.command != "HEAD":
                 self.wfile.write(body)
 
@@ -259,6 +301,8 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                 self._text(HTTPStatus.OK, pages.calibrate_page())
             elif path == "/api/videos":
                 self._json({"videos": app.folder_videos()})
+            elif path == "/api/cola":
+                self._json({"items": app.queue.status()})
             elif path.startswith("/api/trabajos/"):
                 job = app.jobs.get(path[14:])
                 if job is None:
@@ -312,14 +356,20 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                 self._json(app.pick_video())
             elif path == "/api/importar":
                 self._json(app.start_import(body))
-            elif m := re.fullmatch(r"/api/calibrar/([^/]+)/(preparar|guardar)", path):
-                name, action = m.groups()
+            elif m := re.fullmatch(r"/api/(calibrar|cola)/([^/]+)/(\w+)", path):
+                kind, name, action = m.groups()
                 if not actions.NAME_RE.match(name):
                     self._json({"error": "No encuentro ese partido."}, HTTPStatus.NOT_FOUND)
-                elif action == "preparar":
+                elif (kind, action) == ("calibrar", "preparar"):
                     self._json(app.start_prepare(name, body))
-                else:
+                elif (kind, action) == ("calibrar", "guardar"):
                     self._json(app.start_save(name, body))
+                elif (kind, action) == ("cola", "encolar"):
+                    self._json(app.enqueue(name))
+                elif (kind, action) == ("cola", "cancelar"):
+                    self._json(app.cancel(name))
+                else:
+                    self._json({"error": "No encontrado."}, HTTPStatus.NOT_FOUND)
             else:
                 self._json({"error": "No encontrado."}, HTTPStatus.NOT_FOUND)
 
@@ -344,18 +394,38 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                 start, end = parsed
                 status = HTTPStatus.PARTIAL_CONTENT
                 extra["Content-Range"] = f"bytes {start}-{end}/{size}"
-            with file.open("rb") as fh:
+            self._send_headers(status, ctype, end - start + 1, extra)
+            if self.command == "HEAD":
+                return
+            with file.open("rb") as fh, contextlib.suppress(ConnectionError):
                 fh.seek(start)
-                body = fh.read(end - start + 1)
-            self._send(status, body, ctype, extra)
+                left = end - start + 1
+                while left > 0:
+                    piece = fh.read(min(CHUNK, left))
+                    if not piece:
+                        break
+                    self.wfile.write(piece)
+                    left -= len(piece)
 
     return Handler
 
 
-def create_server(settings: Settings, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
-    """Server bound to this computer only. ``port`` 0 picks a free one (tests)."""
+def create_server(
+    settings: Settings,
+    port: int = DEFAULT_PORT,
+    *,
+    queue: ProcessingQueue | None = None,
+    resume: bool = False,
+) -> ThreadingHTTPServer:
+    """Server bound to this computer only. ``port`` 0 picks a free one (tests).
+
+    With ``resume`` the matches that were being processed when the server stopped go on.
+    """
     server = ThreadingHTTPServer((HOST, port), BaseHTTPRequestHandler)
     real_port = server.server_address[1]
     hosts = frozenset({f"127.0.0.1:{real_port}", f"localhost:{real_port}"})
-    server.RequestHandlerClass = make_handler(WebApp(settings), hosts)
+    app = WebApp(settings, queue)
+    server.RequestHandlerClass = make_handler(app, hosts)
+    if resume:
+        app.queue.recover()
     return server

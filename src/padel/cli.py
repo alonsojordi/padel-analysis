@@ -360,97 +360,29 @@ def process(
     config: ConfigOption = None,
 ) -> None:
     """Detecta a los jugadores y les da una identidad (J1 a J4): detecta y sigue (T-21)."""
-    from padel.court.calibration import load_calibration
+    from padel.pipeline import PipelineError, detect_and_track
     from padel.players.debug_video import write_debug_video
-    from padel.players.detect_stage import DetectSettings, run_detect
-    from padel.players.track_stage import run_track
-    from padel.vision.detector import backend_name, open_detector
 
     settings = _settings_or_exit(config)
     match_dir = settings.paths.work_dir / match
-    info = load_match(match_dir)
-    calibration = load_calibration(match_dir) if info else None
-    if info is None or calibration is None:
-        typer.echo("Importa y calibra antes el partido: padel ingest y padel calibrate", err=True)
-        raise typer.Exit(code=1)
-    model_file = settings.paths.models_dir / "rfdetr-nano.onnx"
-    if not model_file.is_file():
-        typer.echo("Falta el detector (rfdetr-nano.onnx). Ver scripts/export_rfdetr.py", err=True)
-        raise typer.Exit(code=1)
-    import os
-    import platform
-    import time
-
-    from padel.core.match import source_video
-    from padel.core.timing import PROFILE_FILE, Timings
-    from padel.points.audio import AUDIO_FILE, extract_audio, load_hits
-    from padel.points.windows import covered, play_windows, windows_digest
-
-    started = time.perf_counter()
-    timings = Timings()
-    proc = settings.processing
-    video = _video_or_exit(settings, match_dir, info)
-    windows = None
-    if proc.only_play:
-        with timings.measure("buscar_juego_audio"):
-            wav = match_dir / AUDIO_FILE
-            original = source_video(info, settings.paths.videos_dir)
-            if not wav.is_file() and original is not None:
-                with contextlib.suppress(OSError):
-                    extract_audio(original, wav)
-            if wav.is_file():
-                windows = play_windows(load_hits(wav), video.duration)
-        if windows is None:
-            typer.echo("Sin sonido: analizo el vídeo entero.")
-        else:
-            typer.echo(f"Analizo solo el juego: {covered(windows, video.duration):.0%} del vídeo.")
-    with timings.measure("abrir_detector"):
-        detector = open_detector(model_file, "rfdetr", proc.threads, proc.detector_backend)
-    detector.timings = timings
-    detect_settings = DetectSettings(
-        detector="rfdetr-nano",
-        tiled=True,
-        player_fps=proc.player_fps,
-        chunk_seconds=proc.chunk_seconds,
-        source_fps=info.proxy.fps if info.proxy is not None else round(info.source.fps),
-        proxy_digest=video.digest(),
-        windows=windows_digest(windows) if windows is not None else "",
-    )
-    with progress_bar("Buscando jugadores") as report:
-        computed = run_detect(
-            match_dir,
-            video,
-            calibration.homography,
-            detector,
-            detect_settings,
-            report,
-            windows=windows,
-            timings=timings,
-        )
     overrides = {k: float(v) for k, v in (t.split("=", 1) for t in tune or [])}
-    with timings.measure("seguimiento"):
-        tracks = run_track(match_dir, calibration.homography, overrides)
-    minutes = video.duration / 60
-    elapsed = time.perf_counter() - started
-    timings.save(
-        match_dir / PROFILE_FILE,
-        minutes,
-        {
-            "cpu": platform.processor(),
-            "nucleos_logicos": os.cpu_count(),
-            "fps": proc.player_fps,
-            "motor": backend_name(detector),
-            "lectura": type(video).__name__,
-            "solo_juego": windows is not None,
-            "fraccion_analizada": round(covered(windows, video.duration), 3)
-            if windows is not None
-            else 1.0,
-            "bloques_calculados": computed,
-            "total_s": round(elapsed, 1),
-            "total_min_por_min": round(elapsed / 60 / minutes, 3) if minutes else 0.0,
-        },
+    try:
+        with progress_bar("Buscando jugadores") as report:
+            outcome = detect_and_track(settings, match, report, overrides)
+    except PipelineError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from None
+    video, tracks, minutes, elapsed = (
+        outcome.video,
+        outcome.tracks,
+        outcome.minutes,
+        outcome.elapsed_s,
     )
-    if computed:
+    if outcome.play_fraction is None:
+        typer.echo("Sin sonido: analizo el vídeo entero.")
+    else:
+        typer.echo(f"Analizo solo el juego: {outcome.play_fraction:.0%} del vídeo.")
+    if outcome.computed:
         typer.echo(
             f"Tiempo: {elapsed / 60:.0f} min ({elapsed / 60 / minutes:.1f} min por minuto de vídeo)"
         )
@@ -708,61 +640,17 @@ def metrics_cmd(
     config: ConfigOption = None,
 ) -> None:
     """Calcula metros recorridos y velocidades, y dibuja los mapas de calor (T-30 a T-32)."""
-    import numpy as np
-
-    from padel.metrics.physical import (
-        compute_metrics,
-        find_pairs,
-        flipped_points,
-        real_points,
-        summary_text,
-    )
-    from padel.metrics.positions import build_positions, save_positions
-    from padel.players.identity import PLAYER_IDS
-    from padel.players.track_stage import load_tracks
-    from padel.report.heatmap import write_map
+    from padel.pipeline import PipelineError, compute_match_metrics
 
     settings = _settings_or_exit(config)
-    match_dir = settings.paths.work_dir / match
-    info = load_match(match_dir)
-    tracks = load_tracks(match_dir) if info else None
-    if info is None or tracks is None:
-        typer.echo("Procesa antes el partido: padel process", err=True)
-        raise typer.Exit(code=1)
-    out = match_dir / "heatmaps"
-    from padel.core.start import load_start
-
-    pos = build_positions(tracks, load_start(match_dir))
-    save_positions(match_dir, pos)
-    result = compute_metrics(pos)
-    jobs = len(PLAYER_IDS) * 2 + 2 * 2
-    done = 0
-    with progress_bar("Dibujando mapas de calor") as report:
-        for kind, label, points in (
-            ("real", "visto desde la cámara", real_points),
-            ("giro", "girado por lado", flipped_points),
-        ):
-            for i, pid in enumerate(PLAYER_IDS):
-                x, y = points(pos, i)
-                write_map(out / f"{pid}_{kind}.jpg", x, y, f"{pid} · {label}")
-                done += 1
-                report(done, jobs)
-            for a, b in find_pairs(pos):
-                ia, ib = PLAYER_IDS.index(a), PLAYER_IDS.index(b)
-                xa, ya = points(pos, ia)
-                xb, yb = points(pos, ib)
-                write_map(
-                    out / f"{a}-{b}_{kind}.jpg",
-                    np.concatenate([xa, xb]),
-                    np.concatenate([ya, yb]),
-                    f"{a} y {b} · {label}",
-                )
-                done += 1
-                report(done, jobs)
-    text = summary_text(result)
-    (match_dir / "metrics.txt").write_text(text, encoding="utf-8")
+    try:
+        with progress_bar("Dibujando mapas de calor") as report:
+            text = compute_match_metrics(settings, match, report)
+    except PipelineError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from None
     typer.echo(text)
-    typer.echo(f"Mapas de calor en: {out}")
+    typer.echo(f"Mapas de calor en: {settings.paths.work_dir / match / 'heatmaps'}")
 
 
 @app.command("points")
@@ -771,36 +659,16 @@ def points_cmd(
     config: ConfigOption = None,
 ) -> None:
     """Busca el inicio y el final de cada punto a partir del movimiento de los jugadores (T-40)."""
-    from padel.metrics.positions import load_positions
-    from padel.points.audio import AUDIO_FILE, extract_audio, load_hits
-    from padel.points.segment import find_points, save_points, smooth_activity
+    from padel.pipeline import PipelineError, find_match_points
 
     settings = _settings_or_exit(config)
-    match_dir = settings.paths.work_dir / match
-    pos = load_positions(match_dir)
-    if pos is None:
-        typer.echo("Calcula antes las posiciones: padel metrics", err=True)
-        raise typer.Exit(code=1)
-    hits = None
-    info = load_match(match_dir)
-    wav = match_dir / AUDIO_FILE
-    if info is not None and not wav.is_file():
-        source = settings.paths.videos_dir / info.source_file
-        if source.is_file():
-            with contextlib.suppress(OSError):
-                extract_audio(source, wav)
-    if wav.is_file():
-        hits = load_hits(wav)
-    else:
+    try:
+        found, had_audio = find_match_points(settings, match)
+    except PipelineError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from None
+    if not had_audio:
         typer.echo("Sin audio: uso solo el movimiento de los jugadores (menos fiable).")
-    from padel.core.start import load_start
-
-    first = load_start(match_dir)
-    found = [p for p in find_points(pos, hits) if p.start >= first]
-    save_points(match_dir, found)
-    act = smooth_activity(pos)
-    rows = ["t,actividad"] + [f"{t:.1f},{a:.2f}" for t, a in zip(pos.t, act, strict=True)]
-    (match_dir / "activity.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
     typer.echo(f"Puntos encontrados: {len(found)}")
     for k, p in enumerate(found, 1):
         typer.echo(
@@ -855,34 +723,20 @@ def report_cmd(
     """Crea report.html con los resultados del partido y un clip por punto (versión preliminar)."""
     import webbrowser
 
-    from padel.core.match import source_video
-    from padel.points.segment import load_points
-    from padel.report.html import write_report
-    from padel.video.clips import ClipError, make_clips
-    from padel.video.frames import clip_filter
-    from padel.video.proxy import PROXY_NAME, has_filter
+    from padel.pipeline import PipelineError, build_report
 
     settings = _settings_or_exit(config)
-    match_dir = settings.paths.work_dir / match
-    info = load_match(match_dir)
-    points = load_points(match_dir) if info else None
-    original = source_video(info, settings.paths.videos_dir) if info else None
-    proxy = match_dir / PROXY_NAME
-    clip_source = original or (proxy if proxy.is_file() else None)
-    if clips and info is not None and points and clip_source is not None:
-        vf = clip_filter(info.source, zscale=has_filter("zscale")) if original else None
-        try:
-            with progress_bar("Creando clips de los puntos") as report:
-                make_clips(match_dir, clip_source, points, info.source.duration_s, report, vf)
-        except (ClipError, ToolMissingError) as exc:
-            typer.echo(f"{exc} Sigo sin clips.", err=True)
-    path = write_report(match_dir, match) if info is not None else None
-    if path is None:
-        typer.echo("Calcula antes las métricas: padel metrics", err=True)
-        raise typer.Exit(code=1)
-    typer.echo(f"Informe: {path}")
+    try:
+        with progress_bar("Creando clips de los puntos") as report:
+            outcome = build_report(settings, match, report, clips)
+    except PipelineError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from None
+    if outcome.clip_warning:
+        typer.echo(f"{outcome.clip_warning} Sigo sin clips.", err=True)
+    typer.echo(f"Informe: {outcome.path}")
     if open_browser:
-        webbrowser.open(path.as_uri())
+        webbrowser.open(outcome.path.as_uri())
 
 
 @app.command("web")
@@ -900,7 +754,7 @@ def web_cmd(
 
     settings = _settings_or_exit(config)
     try:
-        server = create_server(settings, port)
+        server = create_server(settings, port, resume=True)
     except OSError:
         typer.echo(
             f"El puerto {port} está ocupado. Prueba con otro: padel web --puerto 8001", err=True
