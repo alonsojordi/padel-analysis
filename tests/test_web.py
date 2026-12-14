@@ -275,9 +275,16 @@ def test_who_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             return np.zeros((100, 400, 3), dtype=np.uint8)
 
     who.prepare(match_dir, tracks, Video(), 0.0)  # type: ignore[arg-type]
-    queue = ProcessingQueue(
-        work, lambda m: type("H", (), {"wait": lambda s: 1, "terminate": lambda s: None})()
-    )
+
+    class Blocked:
+        def wait(self) -> int:
+            threading.Event().wait(5)
+            return 1
+
+        def terminate(self) -> None:
+            pass
+
+    queue = ProcessingQueue(work, lambda m: Blocked())
     paths = PathsConfig(videos_dir=tmp_path / "v", work_dir=work, models_dir=tmp_path / "m")
     app = srv.WebApp(Settings(paths=paths), queue)
 
