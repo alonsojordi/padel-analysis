@@ -17,6 +17,7 @@ from padel.metrics.physical import MatchMetrics, PairMetrics, PlayerMetrics
 
 BACK_HIGH = 50.0  # % of time at the back (near side) that is worth a remark
 NET_LOW = 10.0  # % of time at the net (near side) below which the net is hardly used
+BACK_LOW = 45.0
 MID_HIGH = 45.0  # % of time in the middle zone
 RATE_UP = 0.08  # relative rise of metres per minute, second part against first
 RATE_DOWN = 0.03  # relative fall worth a remark
@@ -47,6 +48,10 @@ class Advice:
     strengths: list[str]
     weaknesses: list[str]
     exercises: list[str]
+
+
+def _dec(x: float) -> str:
+    return f"{x:.1f}".replace(".", ",")
 
 
 def rate(p: PlayerMetrics) -> float:
@@ -89,7 +94,10 @@ def player_advice(
             )
             ex.append(EX_NET)
         if near.net_pct < NET_LOW:
-            bad.append(f"Pisa poco la red en ese lado ({near.net_pct:.0f} % del tiempo).")
+            bad.append(
+                f"Pisa poco la red cuando defienden el lado de la cámara "
+                f"({near.net_pct:.0f} % del tiempo)."
+            )
             if EX_NET not in ex:
                 ex.append(EX_UPDOWN)
         if near.transition_pct >= MID_HIGH:
@@ -98,6 +106,13 @@ def player_advice(
                 "intermedia, la más vulnerable."
             )
             ex.append(EX_MIDDLE)
+    if near is not None and near.back_pct < BACK_LOW:
+        good.append(
+            f"No se queda atrás: solo el {near.back_pct:.0f} % al fondo cuando defienden el "
+            "lado de la cámara."
+        )
+    if rate(p) not in (max(rates), min(rates)) and not any("ritmo" in t for t in good):
+        good.append(f"Esfuerzo en la media del grupo ({rate(p):.0f} m por minuto).")
     if not good:
         good.append("Reparto equilibrado de esfuerzo y de zonas de la pista.")
     return Advice(good, bad, ex[:2])
@@ -129,8 +144,8 @@ def pair_advice(
                 )
             if a.mean_distance_m - b.mean_distance_m >= CLOSER_M:
                 good.append(
-                    f"Se acercan entre sí: de {a.mean_distance_m:.1f} m a "
-                    f"{b.mean_distance_m:.1f} m de distancia."
+                    f"Se acercan entre sí: de {_dec(a.mean_distance_m)} m a "
+                    f"{_dec(b.mean_distance_m)} m de distancia."
                 )
     nets = [
         side.net_pct
@@ -144,5 +159,5 @@ def pair_advice(
         )
         ex.append(EX_BLOCK)
     if not good:
-        good.append(f"Distancia media entre ellos de {q.mean_distance_m:.1f} m.")
+        good.append(f"Distancia media entre ellos de {_dec(q.mean_distance_m)} m.")
     return Advice(good, bad, ex[:1])
