@@ -278,3 +278,22 @@ Dos vídeos de 31 min (calentamiento + 1.er set; 2.º set), misma cámara baja.
 - **Identidades.** Con el aprendizaje automático de colores, 61 % (parte 1) y 75 % (parte 2) en unos 100 recortes revisados a ojo por vídeo: el programa partía a la misma persona en dos grupos (cerca/lejos) y confundía rojo con granate. `padel quien PARTIDO --desde-cero` (6 imágenes, el usuario escribe J1-J4) aprende los colores de todo el recorrido de las personas confirmadas, sin retocarlos: **90 % y 98 %**. Copiar los colores de la otra parte (`padel colores`) no mejoró más (90 %). Los 4 partidos antiguos no cambian (96/98/86/90 %).
 - Medidas con la misma muestra con que se ajustó el arreglo: pueden ser algo optimistas.
 - Tiempo de procesado: 2,0-2,1 min por minuto de vídeo (≈66 min por parte de 31 min).
+
+## Ganador de cada punto por el último bote (experimento, dic 2026)
+
+Regla según las Reglas del Pádel de la FIP (ver `docs/decisiones/0010-ganador-de-punto.md`): pierde el
+lado donde la bola botó por última vez sin ser devuelta; si cae fuera, pierde quien golpeó; pared
+antes del bote o saque corto quedan «sin determinar». Comando oculto `padel resultado`.
+
+Prueba con 20 puntos repartidos del segundo set (revisados a ojo en el vídeo):
+
+| Versión | Con ganador | Acierto entre los decididos |
+|---|---|---|
+| Primera | 4 de 20 (20 %) | 2 de 4 probables, 1 error, 1 no se puede saber |
+| + ignorar botes tardíos y bolas en el aire | 3 de 20 (15 %) | 2 de 3 probables, 1 error |
+
+Causa principal de la baja cobertura: en 14 de 20 puntos no se ve ningún bote tras el último golpe
+(la bola se pierde al fondo de la pista). Un error viene de un jugador que hace botar la bola
+antes de sacar, dentro del tramo final del punto. **Conclusión:** con el seguimiento de bola actual no
+es fiable; el informe no usa ganadores. Mejorar exige más ajuste fino de la bola en los finales de
+punto (decisión pendiente del usuario).
