@@ -912,6 +912,63 @@ def full_report_cmd(
         webbrowser.open(path.as_uri())
 
 
+@app.command("resultado")
+def outcome_cmd(
+    match: Annotated[str, typer.Argument(help="Partido con puntos (padel points).")],
+    sample: Annotated[
+        int, typer.Option("--muestra", help="Solo N puntos repartidos por el partido (prueba).")
+    ] = 0,
+    config: ConfigOption = None,
+) -> None:
+    """Deduce quién pierde cada punto a partir del último bote de la bola (lento)."""
+    from padel.ball.stage import BallMethodError, make_tracker
+    from padel.court.calibration import load_calibration
+    from padel.court.stabilise import load_motion
+    from padel.metrics.positions import load_positions
+    from padel.points.audio import AUDIO_FILE, load_hits
+    from padel.points.outcome_stage import run_outcomes
+    from padel.points.segment import load_points
+
+    settings = _settings_or_exit(config)
+    match_dir = settings.paths.work_dir / match
+    calibration = load_calibration(match_dir)
+    info = load_match(match_dir)
+    pos = load_positions(match_dir)
+    points = load_points(match_dir)
+    wav = match_dir / AUDIO_FILE
+    if calibration is None or info is None or pos is None or not points or not wav.is_file():
+        typer.echo(
+            "Faltan la calibración, las métricas o los puntos: padel metrics y padel points",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    video = _video_or_exit(settings, match_dir, info)
+    try:
+        tracker = make_tracker("tracknet", settings.paths.models_dir)
+    except BallMethodError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    only = None
+    if 0 < sample < len(points):
+        only = {round(i * (len(points) - 1) / (sample - 1)) + 1 for i in range(sample)}
+    with progress_bar("Siguiendo la bola en el final de cada punto") as report:
+        rows = run_outcomes(
+            match_dir,
+            video,
+            float(round(info.source.fps)) or 60.0,
+            calibration.homography,
+            load_motion(match_dir),
+            points,
+            pos,
+            load_hits(wav),
+            tracker,
+            report,
+            only,
+        )
+    known = [r for r in rows if r.get("winner")]
+    typer.echo(f"Puntos con resultado: {len(known)} de {len(rows)}")
+
+
 @app.command("bola", hidden=True)
 def ball_cmd(
     match: Annotated[str, typer.Argument(help="Partido calibrado.")],
