@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -897,6 +898,34 @@ def ball_cmd(
     typer.echo(
         f"Fotogramas: {stats.frames} · bola encontrada en {stats.seen_fraction:.0%} "
         f"(cerca {stats.seen_near}/{stats.near_frames}, lejos {stats.seen_far}/{stats.far_frames})"
+    )
+
+
+@app.command("bola-puntos")
+def ball_points_cmd(
+    match: Annotated[str, typer.Argument(help="Partido con puntos.")],
+    fps: Annotated[float, typer.Option(help="Fotogramas por segundo a analizar.")] = 30.0,
+    limite: Annotated[
+        float | None, typer.Option(help="Solo los primeros puntos hasta sumar estos segundos.")
+    ] = None,
+    config: ConfigOption = None,
+) -> None:
+    """Sigue la bola solo dentro de los puntos (usa los revisados si existen)."""
+    from padel.pipeline import PipelineError, track_ball_in_points
+
+    settings = _settings_or_exit(config)
+    started = time.perf_counter()
+    try:
+        with progress_bar("Siguiendo la bola en los puntos") as report:
+            result = track_ball_in_points(settings, match, fps, report, limite)
+    except PipelineError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    done = result.get("pieces_done", {})
+    spots = sum(len(v) for v in done.values()) if isinstance(done, dict) else 0
+    typer.echo(
+        f"Bola localizada en {spots} fotogramas · {time.perf_counter() - started:.0f} s · "
+        "guardado en ball_points.json"
     )
 
 
