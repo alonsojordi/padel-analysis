@@ -19,6 +19,7 @@ import re
 import secrets
 import subprocess  # file picker, run with a fixed script
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from html import escape
@@ -29,21 +30,24 @@ from typing import Any
 
 from padel import pipeline
 from padel.config import Settings
-from padel.core.match import MATCH_FILE, VIDEO_SUFFIXES, list_videos
+from padel.core.match import MATCH_FILE, VIDEO_SUFFIXES, list_videos, load_match
 from padel.court.calibration import CALIBRATION_FILE, OVERLAY_FILE
 from padel.players import who
 from padel.players.anchors import ANCHOR_DIR
 from padel.players.identity import PLAYER_IDS
 from padel.players.track_stage import load_tracks
+from padel.points import review as rv
+from padel.points.segment import POINTS_FILE
 from padel.report.html import HEATMAP_DIR, NAMES_FILE, REPORT_FILE, load_names
 from padel.video.clips import CLIPS_DIR
+from padel.video.review_clip import REVIEW_CLIPS_DIR
 from padel.web import actions, pages
 from padel.web.jobs import Jobs
 from padel.web.queue import ProcessingQueue, QueueError, subprocess_launcher
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
-_PUBLIC_DIRS = (HEATMAP_DIR, CLIPS_DIR, ANCHOR_DIR)
+_PUBLIC_DIRS = (HEATMAP_DIR, CLIPS_DIR, ANCHOR_DIR, REVIEW_CLIPS_DIR)
 _PUBLIC_FILES = (REPORT_FILE, OVERLAY_FILE, actions.FRAME_FILE)
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 MAX_BODY = 64 * 1024
@@ -70,6 +74,7 @@ class MatchEntry:
     name: str
     ready: bool  # has a report to look at
     calibrated: bool = False
+    has_points: bool = False
 
 
 def list_matches(work_dir: Path) -> list[MatchEntry]:
@@ -85,7 +90,14 @@ def list_matches(work_dir: Path) -> list[MatchEntry]:
             continue
         has_report = (d / REPORT_FILE).is_file()
         if has_report or (d / MATCH_FILE).is_file():
-            entries.append(MatchEntry(d.name, has_report, (d / CALIBRATION_FILE).is_file()))
+            entries.append(
+                MatchEntry(
+                    d.name,
+                    has_report,
+                    (d / CALIBRATION_FILE).is_file(),
+                    (d / POINTS_FILE).is_file(),
+                )
+            )
     return sorted(entries, key=lambda e: e.name, reverse=True)
 
 
@@ -93,7 +105,7 @@ def _item(e: MatchEntry) -> str:
     name = escape(e.name, quote=True)
     if e.ready:
         right = (
-            f'<a href="/m/{name}/">Ver informe</a> '
+            f'<a href="/m/{name}/">Ver informe</a> <a href="/revisar/{name}">Revisar puntos</a> '
             f'<button class="sec" data-act="repetir-quien" data-match="{name}">'
             "Repetir quién es quién</button>"
         )
@@ -103,6 +115,8 @@ def _item(e: MatchEntry) -> str:
             f'<button data-act="encolar" data-match="{name}">Procesar</button> '
             f'<a href="/calibrar/{name}?repetir=1">repetir calibración</a>'
         )
+        if e.has_points:
+            right += f' <a href="/revisar/{name}">Revisar puntos</a>'
     else:
         right = (
             f'<span class="estado">Falta calibrar</span> <a href="/calibrar/{name}">Calibrar</a>'
@@ -119,6 +133,11 @@ def render_index(entries: list[MatchEntry]) -> str:
     else:
         body = '<p>Todavía no hay partidos. Pulsa "Nuevo partido" para añadir el primero.</p>'
     return pages.index_page(body)
+
+
+def _number(body: dict[str, Any], key: str) -> float | None:
+    value = body.get(key)
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
 def resolve_public_file(work_dir: Path, name: str, rel: str) -> Path | None:
@@ -161,6 +180,7 @@ class WebApp:
             settings.paths.work_dir, subprocess_launcher(settings)
         )
         self._videos: dict[str, tuple[Path, float]] = {}
+        self._review_lock = threading.Lock()
 
     def offer(self, path: Path) -> dict[str, str]:
         """Hand out a random, short-lived token for a video: the page never sends paths."""
@@ -230,6 +250,73 @@ class WebApp:
             return {"error": "Ese partido se está procesando. Cancélalo antes."}
         who.reset(match_dir)
         return self.enqueue(name)
+
+    # -- review of points (A3) --------------------------------------------------------------
+    def review_state(self, name: str, review: rv.Review | None = None) -> dict[str, object]:
+        match_dir = self.settings.paths.work_dir / name
+        info = load_match(match_dir) if match_dir.is_dir() else None
+        review = review or (rv.load_review(match_dir) if info else None)
+        if info is None or review is None:
+            return {"error": "Este partido aún no tiene puntos detectados."}
+        return {
+            "duration": info.source.duration_s,
+            "finished": review.finished,
+            "doubt_below": rv.DOUBT_BELOW,
+            "points": [p.model_dump() for p in rv.live_points(review)],
+            "summary": rv.summary(review),
+            "can_undo": bool(review.history),
+        }
+
+    def review_action(self, name: str, action: str, body: dict[str, Any]) -> dict[str, object]:
+        match_dir = self.settings.paths.work_dir / name
+        info = load_match(match_dir) if match_dir.is_dir() else None
+        if info is None:
+            return {"error": "No encuentro ese partido."}
+        duration = info.source.duration_s
+        raw_id = body.get("id")
+        pid = raw_id if isinstance(raw_id, int) and not isinstance(raw_id, bool) else None
+        t, start, end = _number(body, "t"), _number(body, "start"), _number(body, "end")
+        fields = body.get("fields")
+        with self._review_lock:
+            review = rv.load_review(match_dir)
+            if review is None:
+                return {"error": "Este partido aún no tiene puntos detectados."}
+            try:
+                created: int | None = None
+                if action == "cambiar" and pid is not None and isinstance(fields, dict):
+                    rv.update_point(review, pid, fields, duration)
+                elif action == "partir" and pid is not None and t is not None:
+                    rv.split_point(review, pid, t, duration)
+                elif action == "unir" and pid is not None:
+                    rv.join_with_next(review, pid)
+                elif action == "borrar" and pid is not None:
+                    rv.delete_point(review, pid)
+                elif action == "anadir" and start is not None and end is not None:
+                    created = rv.add_point(review, start, end, duration)
+                elif action == "deshacer":
+                    rv.undo(review)
+                elif action == "terminar":
+                    rv.finish(match_dir, review)
+                else:
+                    return {"error": "Petición no válida."}
+            except rv.ReviewError as exc:
+                return {"error": str(exc)}
+            rv.save_review(match_dir, review)
+            state = self.review_state(name, review)
+        if created is not None:
+            state["created"] = created
+        return state
+
+    def start_review_clip(self, name: str, body: dict[str, Any]) -> dict[str, object]:
+        start, end = body.get("start"), body.get("end")
+        if not (isinstance(start, int | float) and isinstance(end, int | float)):
+            return {"error": "Petición no válida."}
+        settings = self.settings
+        job = self.jobs.start(
+            lambda: pipeline.cut_review_clip(settings, name, float(start), float(end)),
+            (*actions.EXPECTED_ERRORS, actions.ActionError),
+        )
+        return {"job": job}
 
     def cancel(self, name: str) -> dict[str, object]:
         try:
@@ -360,6 +447,10 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                 self._text(HTTPStatus.OK, pages.who_page())
             elif path.startswith("/api/quien/") and actions.NAME_RE.match(path[11:]):
                 self._json(app.who_data(path[11:]))
+            elif path.startswith("/revisar/") and actions.NAME_RE.match(path[9:]):
+                self._text(HTTPStatus.OK, pages.review_page())
+            elif path.startswith("/api/revision/") and actions.NAME_RE.match(path[14:]):
+                self._json(app.review_state(path[14:]))
             elif path == "/api/cola":
                 self._json({"items": app.queue.status()})
             elif path.startswith("/api/trabajos/"):
@@ -415,7 +506,7 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                 self._json(app.pick_video())
             elif path == "/api/importar":
                 self._json(app.start_import(body))
-            elif m := re.fullmatch(r"/api/(calibrar|cola|quien)/([^/]+)/(\w+)", path):
+            elif m := re.fullmatch(r"/api/(calibrar|cola|quien|revision)/([^/]+)/(\w+)", path):
                 kind, name, action = m.groups()
                 if not actions.NAME_RE.match(name):
                     self._json({"error": "No encuentro ese partido."}, HTTPStatus.NOT_FOUND)
@@ -427,6 +518,12 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                     self._json(app.enqueue(name))
                 elif (kind, action) == ("cola", "cancelar"):
                     self._json(app.cancel(name))
+                elif kind == "revision" and action == "clip":
+                    self._json(app.start_review_clip(name, body))
+                elif kind == "revision" and action == "informe":
+                    self._json(app.enqueue(name))
+                elif kind == "revision":
+                    self._json(app.review_action(name, action, body))
                 elif (kind, action) == ("quien", "guardar"):
                     self._json(app.who_save(name, body))
                 elif (kind, action) == ("quien", "omitir"):
