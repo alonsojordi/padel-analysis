@@ -375,12 +375,8 @@ def find_match_shots(settings: Settings, match: str) -> dict[str, object]:
     from padel.shots.stage import run_shots
 
     match_dir = settings.paths.work_dir / match
-    pos = load_positions(match_dir)
-    calibration = load_calibration(match_dir)
+    tracks = load_tracks(match_dir)
     points = effective_points(match_dir)
-    if pos is None or calibration is None or not points:
-        raise PipelineError("Faltan las posiciones o los puntos del partido: procésalo antes.")
-    return run_shots(
-        match_dir, [(p.start, p.end) for p in points], match_dir / AUDIO_FILE, pos,
-        calibration.homography,
-    )  # fmt: skip
+    if tracks is None or not points:
+        raise PipelineError("Faltan los jugadores o los puntos del partido: procésalo antes.")
+    return run_shots(match_dir, [(p.start, p.end) for p in points], match_dir / AUDIO_FILE, tracks)

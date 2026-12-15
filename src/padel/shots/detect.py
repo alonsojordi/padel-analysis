@@ -1,15 +1,17 @@
 """Shot (hit) events inside the points (B2).
 
 A hit is a sharp sound (audio) and/or a sudden change in the ball's direction; the hitter is the
-player closest to the ball at that moment. The sound alone also comes from bounces and walls, so a
-hit only counts when a player is close to the ball. Everything here is plain functions on arrays so
-it can be tested with invented data.
+player whose body box in the image is closest to the ball at that moment. The ball is compared in
+the image, not on the court plane: with a low camera a flying ball projects to impossible court
+positions (measured on a real match). The sound alone also comes from bounces and walls, so a hit
+only counts when a player is close to the ball. Everything here is plain functions on arrays so it
+can be tested with invented data.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,9 +25,10 @@ SPAN_S = 0.1  # time on each side used to measure the direction
 SPAN_TOL_S = 0.04
 MIN_MOVE_PX = 4.0  # shorter ball moves are noise
 MATCH_S = 0.2  # sound and direction change this close are the same hit
-NEAR_M = 2.5  # the hitter must be this close to the ball (on the court plane)
-NEAR_STRONG_M = 2.0
-DOUBT_GAP_M = 1.0  # two players this similar in distance: not sure who hit
+NEAR = 0.6  # the hitter's box must be this close to the ball, in body heights
+NEAR_STRONG = 0.4
+DOUBT_GAP = 0.35  # two players this similar in distance (body heights): not sure who hit
+BOX_TOL_S = 0.5  # farthest in time a player box may be from the moment of the hit
 PLAYERS = ("J1", "J2", "J3", "J4")
 
 
@@ -34,7 +37,7 @@ class Shot:
     t: float
     player: str  # J1..J4, or "" when unknown
     source: str  # "audio+bola", "audio" or "bola"
-    distance_m: float  # of the hitter to the ball; -1 if no ball
+    distance: float  # hitter box to ball, in body heights; -1 if no ball
     doubtful: bool
 
 
@@ -87,34 +90,35 @@ def _peaks(turns: list[Turn]) -> list[Turn]:
 
 
 def hitter(
-    t: float,
-    ball_court: tuple[float, float],
-    pos_t: FloatArray,
-    pos_x: FloatArray,
-    pos_y: FloatArray,
+    t: float, ball: tuple[float, float], box_t: FloatArray, boxes: FloatArray
 ) -> tuple[str, float, bool]:
-    """Closest player to the ball at time ``t``: (id, distance m, doubtful). ``""`` if none."""
-    if len(pos_t) == 0:
+    """Player whose box is closest to the ball at time ``t``: (id, distance in body heights,
+    doubtful). ``boxes`` has shape (4, samples, 4) = x1, y1, x2, y2, NaN where not seen."""
+    if len(box_t) == 0:
         return "", -1.0, False
-    k = int(np.argmin(np.abs(pos_t - t)))
-    d = np.hypot(pos_x[:, k] - ball_court[0], pos_y[:, k] - ball_court[1])
+    k = int(np.argmin(np.abs(box_t - t)))
+    if abs(float(box_t[k]) - t) > BOX_TOL_S:
+        return "", -1.0, False
+    b = boxes[:, k, :]
+    height = np.maximum(b[:, 3] - b[:, 1], 1.0)
+    dx = np.maximum(np.maximum(b[:, 0] - ball[0], ball[0] - b[:, 2]), 0.0)
+    dy = np.maximum(np.maximum(b[:, 1] - ball[1], ball[1] - b[:, 3]), 0.0)
+    d = np.hypot(dx, dy) / height
     d = np.where(np.isnan(d), np.inf, d)
     order = np.argsort(d)
     best = float(d[order[0]])
     if not math.isfinite(best):
         return "", -1.0, False
     second = float(d[order[1]]) if len(order) > 1 else math.inf
-    return PLAYERS[int(order[0])], best, second - best < DOUBT_GAP_M
+    return PLAYERS[int(order[0])], best, second - best < DOUBT_GAP
 
 
 def find_shots(
     hits: FloatArray,
     turns: Sequence[Turn],
     ball_at: Sequence[tuple[float, float, float]],
-    to_court: Callable[[float, float], tuple[float, float]] | None,
-    pos_t: FloatArray,
-    pos_x: FloatArray,
-    pos_y: FloatArray,
+    box_t: FloatArray,
+    boxes: FloatArray,
     start: float,
     end: float,
 ) -> list[Shot]:
@@ -130,9 +134,9 @@ def find_shots(
 
     def person(t: float) -> tuple[str, float, bool]:
         px = ball_near(t)
-        if px is None or to_court is None:
+        if px is None:
             return "", -1.0, False
-        return hitter(t, to_court(px[0], px[1]), pos_t, pos_x, pos_y)
+        return hitter(t, px, box_t, boxes)
 
     for h in (float(v) for v in hits if start <= v <= end):
         i = _nearest(turn_t, h, MATCH_S)
@@ -140,7 +144,7 @@ def find_shots(
             used.add(i)
         who, dist, doubt = person(h)
         has_ball = dist >= 0
-        if has_ball and dist > NEAR_M:
+        if has_ball and dist > NEAR:
             continue  # a bounce or a wall: nobody is next to the ball
         source = "audio+bola" if i is not None else "audio"
         shots.append(Shot(h, who, source, dist, doubt or not has_ball))
@@ -148,7 +152,7 @@ def find_shots(
         if k in used or not (start <= tn.t <= end) or tn.angle_deg < STRONG_TURN_DEG:
             continue
         who, dist, doubt = person(tn.t)
-        if dist < 0 or dist > NEAR_STRONG_M:
+        if dist < 0 or dist > NEAR_STRONG:
             continue
         shots.append(Shot(tn.t, who, "bola", dist, doubt))
     return sorted(shots, key=lambda s: s.t)

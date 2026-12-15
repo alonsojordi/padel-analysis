@@ -7,10 +7,11 @@ from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
+import numpy.typing as npt
 
 from padel.ball.points_stage import load_ball_points
-from padel.court.homography import Homography
-from padel.metrics.positions import Positions
+from padel.players.identity import PLAYER_IDS
+from padel.players.track_stage import Tracks
 from padel.points.audio import hit_times, read_wav
 from padel.shots.detect import Shot, direction_changes, find_shots
 
@@ -26,12 +27,23 @@ def ball_spots(match_dir: Path) -> list[tuple[float, float, float]]:
     return [(float(s["t"]), float(s["x"]), float(s["y"])) for piece in done.values() for s in piece]
 
 
+def player_boxes(tracks: Tracks) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Times (n,) and boxes (4, n, 4) in image pixels of J1..J4; NaN where a player was not seen."""
+    frames = tracks.result.frames
+    t = np.asarray([f.t for f in frames], dtype=np.float64)
+    boxes = np.full((4, len(frames), 4), np.nan)
+    for k, frame in enumerate(frames):
+        for st in frame.players:
+            if st.box is not None and st.player_id in PLAYER_IDS:
+                boxes[PLAYER_IDS.index(st.player_id), k] = st.box
+    return t, boxes
+
+
 def run_shots(
     match_dir: Path,
     points: list[tuple[float, float]],
     wav: Path | None,
-    pos: Positions,
-    homography: Homography,
+    tracks: Tracks,
 ) -> dict[str, object]:
     spots = ball_spots(match_dir)
     hits = np.zeros(0)
@@ -40,16 +52,12 @@ def run_shots(
         hits = hit_times(samples, rate)
     turns = direction_changes(spots)
 
-    def to_court(x: float, y: float) -> tuple[float, float]:
-        cx, cy = homography.to_court([(x, y)])[0]
-        return float(cx), float(cy)
-
+    box_t, boxes = player_boxes(tracks)
     out: list[dict[str, object]] = []
     for n, (a, b) in enumerate(points, 1):
         near = [s for s in spots if a - 0.5 <= s[0] <= b + 0.5]
         shots = find_shots(
-            hits, [t for t in turns if a <= t.t <= b], near, to_court if spots else None,
-            pos.t, pos.x, pos.y, a, b,
+            hits, [t for t in turns if a <= t.t <= b], near, box_t, boxes, a, b,
         )  # fmt: skip
         out.append({"point": n, "start": a, "end": b, "shots": [asdict(s) for s in shots]})
     result: dict[str, object] = {
