@@ -315,3 +315,45 @@ def cut_review_clip(settings: Settings, match: str, start: float, end: float) ->
     except (ClipError, ToolMissingError) as exc:
         raise PipelineError(str(exc)) from None
     return {"file": name, "start": a, "end": b}
+
+
+def track_ball_in_points(
+    settings: Settings,
+    match: str,
+    fps: float,
+    progress: Callable[[int, int], None] | None = None,
+    limit_s: float | None = None,
+    engine: str = "hybrid",
+) -> dict[str, object]:
+    """B1: follow the ball only inside the points (reviewed if available).
+
+    ``limit_s`` keeps only the first points that add up to that many seconds (for measuring).
+    """
+    from padel.ball.points_stage import MARGIN_S, track_points
+    from padel.ball.stage import BallMethodError, make_tracker
+
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    if info is None:
+        raise PipelineError("No encuentro ese partido.")
+    points = effective_points(match_dir)
+    if not points:
+        raise PipelineError("Faltan los puntos del partido: procésalo antes.")
+    spans = [(p.start, p.end) for p in points]
+    if limit_s is not None:
+        kept: list[tuple[float, float]] = []
+        total = 0.0
+        for a, b in spans:
+            if total >= limit_s:
+                break
+            kept.append((a, b))
+            total += b - a + 2 * MARGIN_S
+        spans = kept
+    try:
+        tracker = make_tracker("tracknet", settings.paths.models_dir, engine)
+    except BallMethodError as exc:
+        raise PipelineError(str(exc)) from None
+    video = open_match_video(settings.paths.videos_dir, match_dir, info)
+    model = settings.paths.models_dir / "tracknet-v3.onnx"
+    tag = f"{model.name}:{model.stat().st_size}"
+    return track_points(match_dir, video, spans, tracker, fps, tag, progress)

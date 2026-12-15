@@ -26,7 +26,7 @@ class BallMethodError(Exception):
     """The requested ball method is unknown or its model is missing."""
 
 
-def make_tracker(method: str, models_dir: Path) -> BallTracker:
+def make_tracker(method: str, models_dir: Path, engine: str = "cpu") -> BallTracker:
     """``clasico`` (frame difference + Kalman) or ``tracknet`` (exported TrackNetV3)."""
     if method == "clasico":
         return ClassicalBallTracker()
@@ -36,7 +36,11 @@ def make_tracker(method: str, models_dir: Path) -> BallTracker:
         model = models_dir / "tracknet-v3.onnx"
         if not model.is_file():
             raise BallMethodError("Falta tracknet-v3.onnx: ver scripts/export_tracknet.py.")
-        return TrackNetBallTracker(model)
+        if engine not in ("cpu", "openvino", "hybrid"):
+            raise BallMethodError("El motor es cpu, openvino o hybrid.")
+        from padel.ball.tracknet import open_sessions
+
+        return TrackNetBallTracker(model, sessions=open_sessions(model, engine))
     raise BallMethodError("El método es clasico o tracknet.")
 
 

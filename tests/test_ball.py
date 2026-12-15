@@ -102,3 +102,30 @@ def test_make_tracker_chooses_the_method(tmp_path) -> None:  # type: ignore[no-u
         make_tracker("tracknet", tmp_path)  # model file missing
     with pytest.raises(BallMethodError):
         make_tracker("otro", tmp_path)
+
+
+def test_tracknet_runs_windows_on_several_sessions_in_order(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import json
+
+    import numpy as np
+
+    from padel.ball.tracknet import TrackNetBallTracker
+
+    model = tmp_path / "m.onnx"
+    model.with_suffix(".json").write_text(
+        json.dumps({"seq_len": 2, "bg_mode": "", "width": 8, "height": 8}), encoding="utf-8"
+    )
+
+    class Stub:
+        def run(self, _n, feed):  # type: ignore[no-untyped-def]
+            blob = feed["frames"]  # 1 x (3*seq) x 8 x 8; encode the first pixel as the ball spot
+            heat = np.zeros((1, 2, 8, 8), dtype=np.float32)
+            col = round(float(blob[0, 0, 0, 0]) * 255) % 8
+            heat[0, :, 2:5, col : col + 1] = 1.0
+            return [heat]
+
+    frames = [np.full((8, 8, 3), i, dtype=np.uint8) for i in range(6)]
+    one = TrackNetBallTracker(model, sessions=[Stub()]).track(frames)
+    two = TrackNetBallTracker(model, sessions=[Stub(), Stub()]).track(frames)
+    assert [o.frame for o in two] == [o.frame for o in one] == sorted(o.frame for o in one)
+    assert [(o.x, o.y) for o in two] == [(o.x, o.y) for o in one]
