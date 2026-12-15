@@ -908,6 +908,7 @@ def ball_points_cmd(
     limite: Annotated[
         float | None, typer.Option(help="Solo los primeros puntos hasta sumar estos segundos.")
     ] = None,
+    motor: Annotated[str, typer.Option(help="cpu, openvino o hybrid.")] = "cpu",
     config: ConfigOption = None,
 ) -> None:
     """Sigue la bola solo dentro de los puntos (usa los revisados si existen)."""
@@ -917,7 +918,7 @@ def ball_points_cmd(
     started = time.perf_counter()
     try:
         with progress_bar("Siguiendo la bola en los puntos") as report:
-            result = track_ball_in_points(settings, match, fps, report, limite)
+            result = track_ball_in_points(settings, match, fps, report, limite, motor)
     except PipelineError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc

@@ -323,6 +323,7 @@ def track_ball_in_points(
     fps: float,
     progress: Callable[[int, int], None] | None = None,
     limit_s: float | None = None,
+    engine: str = "cpu",
 ) -> dict[str, object]:
     """B1: follow the ball only inside the points (reviewed if available).
 
@@ -349,7 +350,7 @@ def track_ball_in_points(
             total += b - a + 2 * MARGIN_S
         spans = kept
     try:
-        tracker = make_tracker("tracknet", settings.paths.models_dir)
+        tracker = make_tracker("tracknet", settings.paths.models_dir, engine)
     except BallMethodError as exc:
         raise PipelineError(str(exc)) from None
     video = open_match_video(settings.paths.videos_dir, match_dir, info)
