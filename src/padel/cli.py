@@ -932,6 +932,30 @@ def ball_points_cmd(
     )
 
 
+@app.command("golpes")
+def shots_cmd(
+    match: Annotated[str, typer.Argument(help="Partido con puntos.")],
+    config: ConfigOption = None,
+) -> None:
+    """Detecta los golpes de cada punto y quién los da (usa la bola si está seguida)."""
+    from padel.pipeline import PipelineError, find_match_shots
+    from padel.shots.stage import summary
+
+    settings = _settings_or_exit(config)
+    try:
+        result = find_match_shots(settings, match)
+    except PipelineError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    s = summary(result)
+    typer.echo(
+        f"{s['shots']:.0f} golpes en {s['points']:.0f} puntos ({s['per_point']:.1f} por punto) · "
+        f"dudosos {s['doubtful']:.0%} · con bola {s['with_ball']:.0%} · guardado en shots.json"
+    )
+    if not result["has_ball"]:
+        typer.echo("Aviso: sin la bola seguida no se sabe quién da cada golpe.")
+
+
 @app.command("regresion")
 def regression_cmd(
     matches: Annotated[
