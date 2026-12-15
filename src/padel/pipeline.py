@@ -30,6 +30,7 @@ from padel.metrics.physical import (
     summary_text,
 )
 from padel.metrics.positions import build_positions, load_positions, save_positions
+from padel.players import who
 from padel.players.detect_stage import DetectSettings, run_detect
 from padel.players.identity import PLAYER_IDS
 from padel.players.track_stage import Tracks, load_tracks, run_track
@@ -262,3 +263,13 @@ def build_report(
     if path is None:
         raise PipelineError("Calcula antes las métricas: padel metrics")
     return ReportOutcome(path, warning)
+
+
+def prepare_who(settings: Settings, match: str) -> int:
+    """Pictures for "who is who" (A2). Returns how many were made."""
+    match_dir, info, _ = _need_calibrated(settings, match)
+    tracks = load_tracks(match_dir)
+    if tracks is None:
+        raise PipelineError("Procesa antes el partido: padel process")
+    video = open_match_video(settings.paths.videos_dir, match_dir, info)
+    return who.prepare(match_dir, tracks, video, load_start(match_dir))

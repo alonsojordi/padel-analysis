@@ -72,8 +72,9 @@ function el(tag,text,cls){var e=document.createElement(tag);if(text)e.textConten
 function btn(text,act,match,sec){var b=el('button',text,sec?'sec':'');
   b.onclick=function(){api('/api/cola/'+match+'/'+act).then(refresh)};return b}
 function render(it){
-  var r=rows[it.match];if(!r||r.ready)return;
-  var st=r.st;st.innerHTML='';
+  var r=rows[it.match];if(!r)return;
+  if(r.ready&&it.state==='done'){if(r.dirty){r.st.innerHTML=r.orig;bind(r.st);r.dirty=false}return}
+  r.dirty=true;var st=r.st;st.innerHTML='';
   if(it.state==='waiting'){st.appendChild(el('span','En cola','estado'));
     st.appendChild(btn('Cancelar','cancelar',it.match,true))}
   else if(it.state==='running'){
@@ -89,6 +90,10 @@ function render(it){
   else if(it.state==='cancelled'){
     st.appendChild(el('span','Cancelado (lo ya calculado se conserva)','estado'));
     st.appendChild(btn('Continuar','encolar',it.match))}
+  else if(it.state==='who'){
+    st.appendChild(el('span','Falta confirmar quién es quién','estado'));
+    var a=el('a','Confirmar');a.href='/quien/'+it.match;a.className='btn';a.style.color='#fff';
+    st.appendChild(a)}
   else if(it.state==='done'){location.reload()}
 }
 var last={};
@@ -97,11 +102,13 @@ function refresh(){
     var seen={};
     d.items.forEach(function(it){seen[it.match]=1;render(it)});
     Object.keys(rows).forEach(function(k){
-      if(!seen[k]&&!rows[k].ready){rows[k].st.innerHTML=rows[k].orig;bind(rows[k].st)}});
+      if(!seen[k]){rows[k].st.innerHTML=rows[k].orig;bind(rows[k].st)}});
   }).catch(function(){});
 }
 function bind(root){root.querySelectorAll('button[data-act]').forEach(function(b){
-  b.onclick=function(){api('/api/cola/'+b.dataset.match+'/'+b.dataset.act).then(function(r){
+  var url=b.dataset.act==='repetir-quien'?'/api/quien/'+b.dataset.match+'/repetir'
+    :'/api/cola/'+b.dataset.match+'/'+b.dataset.act;
+  b.onclick=function(){api(url).then(function(r){
     document.getElementById('msg').textContent=r.error||'';refresh()})}})}
 bind(document);refresh();setInterval(refresh,3000);
 """
@@ -287,3 +294,86 @@ prepare(location.search.indexOf('repetir')>=0);
 
 def calibrate_page() -> str:
     return _page("Calibrar la pista", CAL_BODY, CAL_JS)
+
+
+WHO_BODY = """
+<p><a href="/">← Mis partidos</a></p>
+<h1>¿Quién es quién?</h1>
+<p class="sub">En cada imagen, di quién es cada número (1 = el de más a la izquierda).
+J1 y J2 son pareja; J3 y J4, la otra pareja. Cada persona es siempre la misma J, aunque cambie
+de lado. Si no estás seguro de una imagen, déjala sin rellenar.</p>
+<p id="msg" class="msg"></p>
+<div id="images"></div>
+<div class="card" id="namesbox" style="display:none">
+  <label>Nombre de cada jugador</label>
+  <div class="grid" id="names"></div>
+</div>
+<div class="row"><button id="save" disabled>Guardar y continuar</button>
+<span id="count" class="msg"></span></div>
+<div id="few" style="display:none" class="card">
+  <p>No hay suficientes momentos con los 4 jugadores bien separados para preguntarte.</p>
+  <button class="sec" id="skip">Continuar sin confirmar</button>
+</div>
+"""
+
+WHO_JS = """
+var NAME=location.pathname.split('/').pop(), $=function(i){return document.getElementById(i)};
+var data=null, sels=[], inputs={};
+function answer(i){
+  var v=sels[i].map(function(s){return s.value});
+  if(v.some(function(x){return !x}))return null;
+  var u={};v.forEach(function(x){u[x]=1});
+  return Object.keys(u).length===v.length?v:null;
+}
+function check(){
+  var ok=0;
+  sels.forEach(function(row,i){var a=answer(i),
+    filled=row.some(function(s){return s.value}),
+    st=$('st'+i);
+    if(a){ok++;st.textContent='✓ confirmada';st.className='ok'}
+    else if(filled){st.textContent='Falta alguno o hay una J repetida';st.className='err'}
+    else{st.textContent='sin rellenar';st.className='msg'}});
+  var names=data.players.every(function(p){return inputs[p].value.trim()});
+  $('count').textContent=ok+' de '+sels.length+' confirmadas (mínimo '+data.min+')';
+  $('save').disabled=!(ok>=data.min&&names);
+}
+function build(d){
+  data=d;
+  if(d.images.length<d.min){$('few').style.display='block';return}
+  var box=$('images');
+  d.images.forEach(function(url,i){
+    var card=document.createElement('div');card.className='card';
+    var img=new Image();img.src=url;img.style.cssText='max-width:100%;border-radius:8px';
+    card.appendChild(img);
+    var row=document.createElement('div');row.className='row';sels[i]=[];
+    for(var n=1;n<=4;n++){
+      var lab=document.createElement('span');lab.textContent='Número '+n+':';row.appendChild(lab);
+      var s=document.createElement('select');s.style.cssText='padding:6px;font-size:1rem';
+      s.add(new Option('—',''));d.players.forEach(function(p){s.add(new Option(p,p))});
+      s.onchange=check;row.appendChild(s);sels[i].push(s);
+    }
+    var st=document.createElement('span');st.id='st'+i;row.appendChild(st);
+    card.appendChild(row);box.appendChild(card);
+  });
+  d.players.forEach(function(p){
+    var w=document.createElement('div');var l=document.createElement('label');l.textContent=p;
+    var inp=document.createElement('input');inp.type='text';inp.maxLength=40;inp.value=d.names[p]||'';
+    inp.oninput=check;inputs[p]=inp;w.appendChild(l);w.appendChild(inp);$('names').appendChild(w)});
+  $('namesbox').style.display='block';check();
+}
+fetch('/api/quien/'+NAME).then(function(r){return r.json()}).then(function(d){
+  if(d.error){$('msg').className='msg err';$('msg').textContent=d.error}else build(d)});
+$('save').onclick=function(){
+  $('save').disabled=true;
+  var names={};data.players.forEach(function(p){names[p]=inputs[p].value.trim()});
+  api('/api/quien/'+NAME+'/guardar',{answers:sels.map(function(_,i){return answer(i)}),names:names})
+  .then(function(r){if(r.error)throw new Error(r.error);location.href='/'})
+  .catch(function(e){$('msg').className='msg err';$('msg').textContent=e.message;$('save').disabled=false});
+};
+$('skip').onclick=function(){api('/api/quien/'+NAME+'/omitir').then(function(r){
+  if(r.error){$('msg').className='msg err';$('msg').textContent=r.error}else location.href='/'})};
+"""
+
+
+def who_page() -> str:
+    return _page("¿Quién es quién?", WHO_BODY, WHO_JS)

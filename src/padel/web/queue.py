@@ -22,6 +22,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ValidationError
 
 from padel.config import Settings
+from padel.players.who import EXIT_WHO
 from padel.web.power import keep_awake
 
 QUEUE_FILE = "cola.json"
@@ -34,7 +35,7 @@ STEP_NAMES = (
     "Buscando los puntos",
     "Creando el informe y los clips",
 )
-State = Literal["waiting", "running", "done", "error", "cancelled"]
+State = Literal["waiting", "running", "who", "done", "error", "cancelled"]
 ACTIVE: tuple[State, ...] = ("waiting", "running")
 UNEXPECTED_STOP = "El procesado se ha detenido de forma inesperada. Puedes continuarlo."
 
@@ -261,6 +262,8 @@ class ProcessingQueue:
                 if item.match == match and item.state == "running":
                     if code == 0:
                         item.state = "done"
+                    elif code == EXIT_WHO:
+                        item.state = "who"  # waits for the user; the heavy slot is free
                     else:
                         item.state = "error"
                         progress = read_progress(self._work / match) or {}

@@ -235,3 +235,69 @@ def test_large_file_is_streamed_in_pieces(base_url: str, tmp_path: Path) -> None
     clip.write_bytes(bytes(range(256)) * 3000)  # 768 KB: more than one piece
     status, body, _ = _get(base_url + "/m/2026-01-02/clips/punto-02.mp4")
     assert status == 200 and body == clip.read_bytes()
+
+
+def test_who_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from padel.players import who
+    from padel.players.identity import Frame, PlayerState, TrackResult
+    from padel.players.track_stage import Segment, Tracks
+    from padel.web import server as srv
+    from padel.web.queue import ProcessingQueue
+
+    work = _make_work(tmp_path)
+    match_dir = work / "2026-01-02"
+    frames = [
+        Frame(
+            t=float(t),
+            players=[
+                PlayerState(
+                    player_id=pid, state="seen", x=x, y=5.0, box=(x * 100, 0.0, x * 100 + 50, 99.0)
+                )
+                for pid, x in (("J1", 0.5), ("J2", 3.5), ("J3", 6.5), ("J4", 9.5))
+            ],
+        )
+        for t in range(10, 20)
+    ]
+    tracks = Tracks(
+        result=TrackResult(frames=frames, identity_breaks=[]),
+        segments=[Segment(start=0.0, end=30.0, seen_fraction=1.0, doubtful_fraction=0.0)],
+    )
+    (match_dir / "tracks.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(srv, "load_tracks", lambda d: tracks)
+    monkeypatch.setattr(srv.pipeline, "check_ready_to_process", lambda s, m: None)
+
+    class Video:
+        def frame_at(self, t: float):  # type: ignore[no-untyped-def]
+            import numpy as np
+
+            return np.zeros((100, 400, 3), dtype=np.uint8)
+
+    who.prepare(match_dir, tracks, Video(), 0.0)  # type: ignore[arg-type]
+
+    class Blocked:
+        def wait(self) -> int:
+            threading.Event().wait(5)
+            return 1
+
+        def terminate(self) -> None:
+            pass
+
+    queue = ProcessingQueue(work, lambda m: Blocked())
+    paths = PathsConfig(videos_dir=tmp_path / "v", work_dir=work, models_dir=tmp_path / "m")
+    app = srv.WebApp(Settings(paths=paths), queue)
+
+    data = app.who_data("2026-01-02")
+    assert data["players"] == ["J1", "J2", "J3", "J4"] and len(data["images"]) >= who.MIN_CONFIRMED  # type: ignore[arg-type]
+    good = ["J1", "J2", "J3", "J4"]
+    n = len(data["images"])  # type: ignore[arg-type]
+    answers = [good] * n
+    names = {"J1": "A", "J2": "B", "J3": "C", "J4": "D"}
+    assert "error" in app.who_save("2026-01-02", {"answers": answers, "names": {"J1": "A"}})
+    assert "error" in app.who_save("2026-01-02", {"answers": [None] * n, "names": names})
+    assert app.who_save("2026-01-02", {"answers": answers, "names": names}) == {"ok": True}
+    assert json.loads((match_dir / "player_names.json").read_text(encoding="utf-8")) == names
+    assert who.is_confirmed(match_dir)
+    assert "error" in app.who_reset("2026-01-02")  # it is queued right now
+    assert app.who_skip("nada") == {"error": "No encuentro ese partido."}
