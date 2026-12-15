@@ -355,5 +355,16 @@ def track_ball_in_points(
         raise PipelineError(str(exc)) from None
     video = open_match_video(settings.paths.videos_dir, match_dir, info)
     model = settings.paths.models_dir / "tracknet-v3.onnx"
-    tag = f"{model.name}:{model.stat().st_size}"
+    tag = f"{model.name}:{model.stat().st_size}:{engine}"
     return track_points(match_dir, video, spans, tracker, fps, tag, progress)
+
+
+def check_ball_ready(settings: Settings, match: str) -> None:
+    """Can the ball be followed in this match? Raises ``PipelineError`` with the reason."""
+    match_dir = settings.paths.work_dir / match
+    if load_match(match_dir) is None:
+        raise PipelineError("No encuentro ese partido.")
+    if not effective_points(match_dir):
+        raise PipelineError("Faltan los puntos del partido: procésalo antes.")
+    if not (settings.paths.models_dir / "tracknet-v3.onnx").is_file():
+        raise PipelineError("Falta el modelo de la bola (tracknet-v3.onnx).")

@@ -29,6 +29,8 @@ QUEUE_FILE = "cola.json"
 PROGRESS_FILE = "progreso.json"
 # Share of the total time of each step, measured on a real match (detection dominates).
 STEP_WEIGHTS = (0.85, 0.01, 0.01, 0.13)
+BALL_STEP_NAME = "Siguiendo la bola dentro de los puntos"
+TASKS = ("process", "ball")
 STEP_NAMES = (
     "Buscando jugadores",
     "Calculando metros y mapas de calor",
@@ -50,6 +52,7 @@ class QueueItem(BaseModel):
     error: str = ""
     resumed: bool = False  # restarted after a cut, to tell the user
     enqueued_at: float = 0.0
+    task: str = "process"  # process (whole pipeline) or ball (follow the ball in the points)
 
 
 class Handle(Protocol):
@@ -57,7 +60,7 @@ class Handle(Protocol):
     def terminate(self) -> None: ...
 
 
-Launcher = Callable[[str], Handle]
+Launcher = Callable[[str, str], Handle]
 
 
 class SubprocessHandle:
@@ -80,10 +83,10 @@ def subprocess_launcher(settings: Settings) -> Launcher:
     usable.
     """
 
-    def launch(match: str) -> Handle:
+    def launch(match: str, task: str = "process") -> Handle:
         flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
         proc = subprocess.Popen(  # noqa: S603
-            [sys.executable, "-m", "padel.web.worker", match],
+            [sys.executable, "-m", "padel.web.worker", match, task],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -165,14 +168,16 @@ class ProcessingQueue:
         tmp.replace(self._work / QUEUE_FILE)
 
     # -- actions --------------------------------------------------------------------------
-    def enqueue(self, match: str) -> None:
+    def enqueue(self, match: str, task: str = "process") -> None:
+        if task not in TASKS:
+            raise QueueError("Tarea desconocida.")
         with self._lock:
             items = self._load()
             for item in items:
                 if item.match == match and item.state in ACTIVE:
                     raise QueueError("Ese partido ya está en la cola.")
             items = [i for i in items if i.match != match]
-            items.append(QueueItem(match=match, enqueued_at=time.time()))
+            items.append(QueueItem(match=match, enqueued_at=time.time(), task=task))
             self._save(items)
             self._pump()
 
@@ -215,12 +220,23 @@ class ProcessingQueue:
                 "state": item.state,
                 "error": item.error,
                 "resumed": item.resumed,
+                "task": item.task,
             }
             if item.state == "running":
                 progress = read_progress(self._work / item.match) or {}
                 step = int(_num(progress, "step") or 0)
                 done, total = _num(progress, "done") or 0.0, _num(progress, "total") or 0.0
                 step_eta = eta_seconds(progress, now)
+                if item.task == "ball":
+                    entry.update(
+                        step=0,
+                        steps=1,
+                        step_name=BALL_STEP_NAME,
+                        percent=round(100 * done / total) if total else 0,
+                        eta_s=step_eta,
+                    )
+                    out.append(entry)
+                    continue
                 entry.update(
                     step=step,
                     steps=len(STEP_NAMES),
@@ -242,7 +258,7 @@ class ProcessingQueue:
                 return
             (self._work / nxt.match / PROGRESS_FILE).unlink(missing_ok=True)
             try:
-                handle = self._launcher(nxt.match)
+                handle = self._launcher(nxt.match, nxt.task)
             except OSError:
                 nxt.state, nxt.error = "error", "No se ha podido arrancar el procesado."
                 self._save(items)

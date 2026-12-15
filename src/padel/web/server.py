@@ -107,7 +107,10 @@ def _item(e: MatchEntry) -> str:
         right = (
             f'<a href="/m/{name}/">Ver informe</a> <a href="/revisar/{name}">Revisar puntos</a> '
             f'<button class="sec" data-act="repetir-quien" data-match="{name}">'
-            "Repetir quién es quién</button>"
+            "Repetir quién es quién</button> "
+            f'<button class="sec" data-act="bola" data-match="{name}" '
+            'title="Tarda unas 2 horas en un partido de 90 min. Mejor tras revisar los puntos.">'
+            "Seguir la bola</button>"
         )
     elif e.calibrated:
         right = (
@@ -200,6 +203,14 @@ class WebApp:
         try:
             pipeline.check_ready_to_process(self.settings, name)
             self.queue.enqueue(name)
+        except (pipeline.PipelineError, QueueError) as exc:
+            return {"error": str(exc)}
+        return {"ok": True}
+
+    def enqueue_ball(self, name: str) -> dict[str, object]:
+        try:
+            pipeline.check_ball_ready(self.settings, name)
+            self.queue.enqueue(name, "ball")
         except (pipeline.PipelineError, QueueError) as exc:
             return {"error": str(exc)}
         return {"ok": True}
@@ -516,6 +527,8 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                     self._json(app.start_save(name, body))
                 elif (kind, action) == ("cola", "encolar"):
                     self._json(app.enqueue(name))
+                elif (kind, action) == ("cola", "bola"):
+                    self._json(app.enqueue_ball(name))
                 elif (kind, action) == ("cola", "cancelar"):
                     self._json(app.cancel(name))
                 elif kind == "revision" and action == "clip":

@@ -340,3 +340,6 @@ Medición en el portátil, partido 1158 (no entrenado con él), 81 s de vídeo d
 - `hybrid` reparte las ventanas de 8 fotogramas entre la gráfica integrada y el procesador a la vez: 1,4-1,5× más rápido con casi el mismo resultado. OpenVINO solo en el procesador es más lento que ONNX Runtime.
 - Extrapolado a 90 min (≈52 min de vídeo con puntos y margen en el 1158; es un partido con mucho juego seguido): hybrid 20 fps ≈ 2,1 h; hybrid 30 fps ≈ 2,9 h. **No se alcanza 1 h.** Jordi aceptó ≈2 h (cola nocturna) en vez de perder calidad.
 - Coste: baja el porcentaje de fotogramas con bola al bajar los fps (33 % a 60, 30 % a 30, 25 % a 20), sin medir aún si cambia el acierto. Pendiente: comprobar el acierto con marcas de otro partido (`padel bola-marcar`) y valorar INT8 / imagen más pequeña.
+
+### B1 en la web: botón «Seguir la bola» (15 dic 2026)
+En la lista, los partidos con informe tienen un botón «Seguir la bola» que mete la tarea en la misma cola (un trabajo pesado a la vez, con barra de progreso, cancelar y reanudar tras un corte). Solo se ejecuta si la pides: un partido de 90 min añade unas 2 h, así que conviene hacerlo después de revisar los puntos (se usan los revisados). Sigue la bola a 20 fotogramas/s con el motor `hybrid`. Si faltan los puntos o `tracknet-v3.onnx`, la web lo dice con un mensaje claro.
