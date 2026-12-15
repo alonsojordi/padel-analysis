@@ -210,7 +210,7 @@ def test_queue_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             pass
 
     work = _make_work(tmp_path)
-    queue = ProcessingQueue(work, lambda m: Idle())
+    queue = ProcessingQueue(work, lambda m, t="process": Idle())
     monkeypatch.setattr(pipeline, "check_ready_to_process", lambda s, m: None)
     paths = PathsConfig(videos_dir=tmp_path / "v", work_dir=work, models_dir=tmp_path / "m")
     server = create_server(Settings(paths=paths), 0, queue=queue)
@@ -284,7 +284,7 @@ def test_who_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         def terminate(self) -> None:
             pass
 
-    queue = ProcessingQueue(work, lambda m: Blocked())
+    queue = ProcessingQueue(work, lambda m, t="process": Blocked())
     paths = PathsConfig(videos_dir=tmp_path / "v", work_dir=work, models_dir=tmp_path / "m")
     app = srv.WebApp(Settings(paths=paths), queue)
 
@@ -371,3 +371,31 @@ def test_review_link_appears_once_there_are_points(tmp_path: Path) -> None:
     assert "/revisar/2026-01-01" not in render_index(list_matches(work))
     (work / "2026-01-01" / "points.json").write_text("[]", encoding="utf-8")
     assert "/revisar/2026-01-01" in render_index(list_matches(work))
+
+
+def test_ball_button_needs_points_and_model(tmp_path: Path) -> None:
+    from padel.web import server as srv
+    from padel.web.queue import ProcessingQueue
+
+    work = tmp_path / "w"
+    match_dir = _real_match(work, "m1")
+    paths = PathsConfig(videos_dir=tmp_path, work_dir=work, models_dir=tmp_path)
+
+    class Quiet:
+        def wait(self) -> int:
+            threading.Event().wait(0.2)
+            return 0
+
+        def terminate(self) -> None:
+            pass
+
+    queue = ProcessingQueue(work, lambda m, t="process": Quiet())
+    app = srv.WebApp(Settings(paths=paths), queue=queue)
+    assert "error" in app.enqueue_ball("m1")  # no points yet
+    from padel.points.segment import Point, save_points
+
+    save_points(match_dir, [Point(10, 30, 0.9, 1.0)])
+    assert "modelo" in str(app.enqueue_ball("m1"))
+    (tmp_path / "tracknet-v3.onnx").write_bytes(b"x")
+    assert app.enqueue_ball("m1") == {"ok": True}
+    assert app.queue.status()[0]["task"] == "ball"

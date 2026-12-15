@@ -18,10 +18,11 @@ from pathlib import Path
 from padel import pipeline
 from padel.config import Settings
 from padel.players import who
-from padel.web.queue import PROGRESS_FILE, STEP_NAMES
+from padel.web.queue import BALL_STEP_NAME, PROGRESS_FILE, STEP_NAMES
 
 WRITE_EVERY_S = 0.5
 EXIT_PARENT_GONE = 3
+BALL_FPS = 20.0  # frames per second followed (measured cost in docs/06)
 ERROR_LOG = "procesado_error.txt"  # traceback for debugging; stays in the match folder
 
 
@@ -72,7 +73,7 @@ def _stop_when_parent_dies() -> None:
     os._exit(EXIT_PARENT_GONE)
 
 
-def run(settings: Settings, match: str) -> int:
+def run(settings: Settings, match: str, task: str = "process") -> int:
     match_dir = settings.paths.work_dir / match
     progress = ProgressFile(match_dir)
 
@@ -82,6 +83,10 @@ def run(settings: Settings, match: str) -> int:
         progress.update(1, 1, force=True)
 
     try:
+        if task == "ball":
+            stage(0, lambda p: pipeline.track_ball_in_points(settings, match, BALL_FPS, p))
+            progress.finish()
+            return 0
         stage(0, lambda p: pipeline.detect_and_track(settings, match, p))
         if not who.is_confirmed(match_dir):
             pipeline.prepare_who(settings, match)
@@ -95,20 +100,19 @@ def run(settings: Settings, match: str) -> int:
         return 1
     except Exception:
         (match_dir / ERROR_LOG).write_text(traceback.format_exc(), encoding="utf-8")
-        progress.finish(
-            f"Algo ha fallado en «{STEP_NAMES[max(progress.step, 0)]}». Puedes reintentarlo."
-        )
+        what = BALL_STEP_NAME if task == "ball" else STEP_NAMES[max(progress.step, 0)]
+        progress.finish(f"Algo ha fallado en «{what}». Puedes reintentarlo.")
         return 1
     progress.finish()
     return 0
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    if len(argv) not in (2, 3) or (len(argv) == 3 and argv[2] not in ("process", "ball")):
         return 2
     settings = Settings.model_validate_json(sys.stdin.buffer.readline())
     threading.Thread(target=_stop_when_parent_dies, daemon=True).start()
-    return run(settings, argv[1])
+    return run(settings, argv[1], argv[2] if len(argv) == 3 else "process")
 
 
 if __name__ == "__main__":

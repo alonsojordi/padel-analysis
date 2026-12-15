@@ -35,9 +35,11 @@ class FakeLauncher:
     def __init__(self) -> None:
         self.handles: dict[str, FakeHandle] = {}
         self.started: list[str] = []
+        self.tasks: list[str] = []
 
-    def __call__(self, match: str) -> FakeHandle:
+    def __call__(self, match: str, task: str = "process") -> FakeHandle:
         self.started.append(match)
+        self.tasks.append(task)
         self.handles[match] = FakeHandle()
         return self.handles[match]
 
@@ -291,3 +293,42 @@ def test_worker_goes_on_once_confirmed(tmp_path: Path, monkeypatch: pytest.Monke
         "find_match_points",
         "build_report",
     ]
+
+
+def test_ball_task_is_queued_and_reported(tmp_path: Path) -> None:
+    q, launcher = _queue(tmp_path)
+    q.enqueue("a", "ball")
+    assert launcher.tasks == ["ball"]
+    (item,) = q.status()
+    assert item["task"] == "ball" and item["steps"] == 1
+    assert "bola" in str(item["step_name"])
+    with pytest.raises(QueueError):
+        q.enqueue("b", "otra")
+    with pytest.raises(QueueError):
+        q.enqueue("a", "process")  # already active
+
+
+def test_worker_ball_task_only_follows_the_ball(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from padel import pipeline
+    from padel.config import PathsConfig, Settings
+
+    (tmp_path / "w" / "m1").mkdir(parents=True)
+    seen: list[float] = []
+
+    def ball(settings, match, fps, progress=None, *a, **k):  # type: ignore[no-untyped-def]
+        seen.append(fps)
+        progress(1, 1)
+        return {}
+
+    def never(*a: object, **k: object) -> None:
+        raise AssertionError("the full pipeline must not run")
+
+    monkeypatch.setattr(pipeline, "track_ball_in_points", ball)
+    monkeypatch.setattr(pipeline, "detect_and_track", never)
+    paths = PathsConfig(videos_dir=tmp_path, work_dir=tmp_path / "w", models_dir=tmp_path)
+    assert worker.run(Settings(paths=paths), "m1", "ball") == 0
+    assert seen == [20.0]
+    state = json.loads((tmp_path / "w" / "m1" / PROGRESS_FILE).read_text(encoding="utf-8"))
+    assert state["state"] == "done"
