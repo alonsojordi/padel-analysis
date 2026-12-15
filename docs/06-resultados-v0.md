@@ -343,3 +343,6 @@ Medición en el portátil, partido 1158 (no entrenado con él), 81 s de vídeo d
 
 ### B1 en la web: botón «Seguir la bola» (15 dic 2026)
 En la lista, los partidos con informe tienen un botón «Seguir la bola» que mete la tarea en la misma cola (un trabajo pesado a la vez, con barra de progreso, cancelar y reanudar tras un corte). Solo se ejecuta si la pides: un partido de 90 min añade unas 2 h, así que conviene hacerlo después de revisar los puntos (se usan los revisados). Sigue la bola a 20 fotogramas/s con el motor `hybrid`. Si faltan los puntos o `tracknet-v3.onnx`, la web lo dice con un mensaje claro.
+
+### Guía de uso en la web (15 dic 2026)
+Página `/guia` con enlace fijo («Inicio · Guía») arriba de todas las pantallas y un recuadro «Para empezar» con los 4 pasos en el inicio, que se cierra y no vuelve a salir (se recuerda en el navegador). Texto en castellano llano: pasos, tiempos, atajos de teclado de la revisión, qué hacer si algo falla y privacidad. Sin capturas de partidos reales (repositorio público). Se actualiza con cada función nueva.

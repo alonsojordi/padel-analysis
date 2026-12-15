@@ -399,3 +399,13 @@ def test_ball_button_needs_points_and_model(tmp_path: Path) -> None:
     (tmp_path / "tracknet-v3.onnx").write_bytes(b"x")
     assert app.enqueue_ball("m1") == {"ok": True}
     assert app.queue.status()[0]["task"] == "ball"
+
+
+def test_guide_page_and_start_box(tmp_path: Path) -> None:
+    from padel.web import pages
+    from padel.web.server import render_index
+
+    guide = pages.guide_page()
+    assert "Atajos de teclado" in guide and "Privacidad" in guide
+    assert 'href="/guia"' in render_index([])  # link on every page and the start box
+    assert 'id="inicio"' in render_index([])

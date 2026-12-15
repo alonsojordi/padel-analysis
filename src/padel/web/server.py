@@ -448,6 +448,8 @@ def make_handler(app: WebApp, allowed_hosts: frozenset[str]) -> type[BaseHTTPReq
                 return
             if path == "/":
                 self._text(HTTPStatus.OK, render_index(list_matches(work_dir)))
+            elif path == "/guia":
+                self._text(HTTPStatus.OK, pages.guide_page())
             elif path == "/nuevo":
                 self._text(HTTPStatus.OK, pages.new_match_page())
             elif path.startswith("/calibrar/") and actions.NAME_RE.match(path[10:]):

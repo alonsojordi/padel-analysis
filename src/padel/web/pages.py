@@ -25,6 +25,9 @@ label{display:block;margin:10px 0 4px;font-weight:600}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .msg{margin:10px 0;color:#444}.err{color:#b00020;font-weight:600}.ok{color:#14733b;font-weight:600}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;align-items:center}
+.plain{padding-left:22px;list-style:disc}ol.plain{list-style:decimal}
+.plain li{display:list-item;background:none;border:0;padding:2px 0;margin:0}
+h2{font-size:1.1rem;margin:0 0 6px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
 """
 
@@ -47,11 +50,20 @@ function wait(jobId, onProgress){
 """
 
 
+NAV = '<p class="msg"><a href="/">Inicio</a> · <a href="/guia">Guía</a></p>'
+
+
+def guide_page() -> str:
+    from padel.web.guide import GUIDE_BODY
+
+    return _page("Guía", GUIDE_BODY)
+
+
 def _page(title: str, body: str, script: str = "") -> str:
     return (
         '<!doctype html><html lang="es"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{escape(title)}</title><style>{STYLE}</style></head><body>{body}"
+        f"<title>{escape(title)}</title><style>{STYLE}</style></head><body>{NAV}{body}"
         f"<script>{_API_JS}{script}</script></body></html>"
     )
 
@@ -115,11 +127,13 @@ bind(document);refresh();setInterval(refresh,3000);
 
 
 def index_page(items_html: str) -> str:
+    from padel.web.guide import START_BOX
+
     body = (
         '<div class="top"><h1>Mis partidos</h1>'
         '<a class="btn" href="/nuevo" style="color:#fff">Nuevo partido</a></div>'
         '<p id="msg" class="msg err"></p>'
-        f"{items_html}"
+        f"{START_BOX}{items_html}"
     )
     return _page("Mis partidos", body, INDEX_JS)
 
