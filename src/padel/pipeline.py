@@ -323,7 +323,7 @@ def track_ball_in_points(
     fps: float,
     progress: Callable[[int, int], None] | None = None,
     limit_s: float | None = None,
-    engine: str = "cpu",
+    engine: str = "hybrid",
 ) -> dict[str, object]:
     """B1: follow the ball only inside the points (reviewed if available).
 

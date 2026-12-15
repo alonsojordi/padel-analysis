@@ -904,11 +904,13 @@ def ball_cmd(
 @app.command("bola-puntos")
 def ball_points_cmd(
     match: Annotated[str, typer.Argument(help="Partido con puntos.")],
-    fps: Annotated[float, typer.Option(help="Fotogramas por segundo a analizar.")] = 30.0,
+    fps: Annotated[float, typer.Option(help="Fotogramas por segundo a analizar.")] = 20.0,
     limite: Annotated[
         float | None, typer.Option(help="Solo los primeros puntos hasta sumar estos segundos.")
     ] = None,
-    motor: Annotated[str, typer.Option(help="cpu, openvino o hybrid.")] = "cpu",
+    motor: Annotated[
+        str, typer.Option(help="hybrid (gráfica y procesador), cpu u openvino.")
+    ] = "hybrid",
     config: ConfigOption = None,
 ) -> None:
     """Sigue la bola solo dentro de los puntos (usa los revisados si existen)."""

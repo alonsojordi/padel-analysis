@@ -321,3 +321,22 @@ Medido en el portátil del autor con dos copias de un partido de 31 min ya proce
 `/revisar/<partido>`: línea de tiempo con los puntos (naranja = dudoso, verde = revisado, gris = sin revisar), clip de cada punto cortado al abrirlo (con sonido y 6 s de margen a cada lado; ventanas de 40 s para buscar puntos que faltan), atajos de teclado para ajustar inicio y fin, partir, unir, borrar y añadir puntos, y para marcar qué pareja gana, cómo acaba y quién da el último golpe. Todo se guarda al instante en `revision.json` del partido (se puede deshacer); los puntos detectados no se tocan. «Dar por terminada la revisión» escribe `points_truth_revision.csv` (nunca sobrescribe `points_truth.csv`). «Actualizar informe» rehace el informe y los clips con los puntos revisados.
 
 Medido en el portátil del autor con una copia de un partido de 31 min (40 puntos detectados, 7 dudosos; sin abrir ningún clip): banco de regresión sin cambios (identidades 96, 98, 86 y 90 %); cortar un clip de revisión de ≈30 s tarda 12-14 s (H.264 con audio AAC, duración exacta; repetirlo es instantáneo; un tramo de 2 min tardó 48 s); la página prepara el clip del siguiente punto mientras se mira el actual; editar, deshacer y terminar funcionan y no tocan `points_truth.csv` ni `points.json`; informe con los puntos revisados en 411 s con 39 clips (uno por punto no borrado).
+
+## B1: bola solo dentro de los puntos (15 dic 2026)
+`padel bola-puntos PARTIDO` sigue la bola con TrackNet ajustado solo en los puntos (los revisados en la web si existen, si no los detectados) con 2 s de margen, en trozos de ≤15 s con punto de control (`ball_points.json`, reanudable). Por defecto 20 fotogramas/s y motor `hybrid`.
+
+Medición en el portátil, partido 1158 (no entrenado con él), 81 s de vídeo de puntos (8 trozos):
+
+| Fps | Motor | Reloj | s de reloj por s de vídeo | Fotogramas con bola |
+|---|---|---|---|---|
+| 60 | cpu | 733 s | 9,0 | 1600 de 4884 |
+| 30 | cpu | 411 s | 5,0 | 736 de 2442 |
+| 20 | cpu | 278 s | 3,4 | 411 de 1628 |
+| 30 | openvino (procesador) | 455 s | 5,6 | 736 (idénticos a cpu) |
+| 30 | hybrid | 277 s | 3,4 | 728; 99,2 % a <3 px de cpu |
+| 20 | hybrid | 198 s | 2,4 | 400; 99,2 % a <3 px de cpu |
+
+- El modelo es el 90 % del tiempo (154 ms por fotograma); leer el vídeo, ≈15 ms por fotograma.
+- `hybrid` reparte las ventanas de 8 fotogramas entre la gráfica integrada y el procesador a la vez: 1,4-1,5× más rápido con casi el mismo resultado. OpenVINO solo en el procesador es más lento que ONNX Runtime.
+- Extrapolado a 90 min (≈52 min de vídeo con puntos y margen en el 1158; es un partido con mucho juego seguido): hybrid 20 fps ≈ 2,1 h; hybrid 30 fps ≈ 2,9 h. **No se alcanza 1 h.** Jordi aceptó ≈2 h (cola nocturna) en vez de perder calidad.
+- Coste: baja el porcentaje de fotogramas con bola al bajar los fps (33 % a 60, 30 % a 30, 25 % a 20), sin medir aún si cambia el acierto. Pendiente: comprobar el acierto con marcas de otro partido (`padel bola-marcar`) y valorar INT8 / imagen más pequeña.

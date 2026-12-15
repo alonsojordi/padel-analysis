@@ -87,7 +87,7 @@ def open_sessions(model: Path, backend: str) -> list[Any]:
 
         if graphics_available():
             return [OpenVinoSession(model, "GPU"), OpenVinoSession(model, "CPU")]
-        backend = "openvino"
+        backend = "cpu"  # OpenVINO on the processor alone measured slower than ONNX Runtime
     if backend == "openvino":
         return [OpenVinoSession(model, "CPU")]
     import onnxruntime as ort  # type: ignore[import-untyped]
