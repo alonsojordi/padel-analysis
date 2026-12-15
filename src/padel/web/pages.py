@@ -473,7 +473,7 @@ function clip(a,b,keep){
     win={start:r.start,end:r.end};v.src='/m/'+NAME+'/revision_clips/'+r.file;
     v.onloadedmetadata=function(){v.currentTime=keep!=null?Math.max(0,keep-r.start):Math.min(PAD,v.duration||PAD);
       v.play().catch(function(){})};
-    msg('');busy=false}).catch(function(e){busy=false;msg(e.message,'err')})}
+    msg('');busy=false;setTimeout(prefetch,300)}).catch(function(e){busy=false;msg(e.message,'err')})}
 function choose(id){
   sel=id;free=null;$('free').style.display='none';var p=pt(id);render();
   if(p)clip(Math.max(0,p.start-PAD),Math.min(S.duration,p.end+PAD))}
@@ -502,15 +502,23 @@ function del(){if(sel===null)return;var id=sel;post('borrar',{id:id}).then(funct
 function create(){if(marks.i==null||marks.o==null)return;
   post('anadir',{start:Math.min(marks.i,marks.o),end:Math.max(marks.i,marks.o)}).then(function(r){
     if(apply(r)){free=null;$('free').style.display='none';choose(r.created)}})}
-function next(after){
+function pickNext(after){
   var pend=S.points.filter(function(p){return p.status==='pending'});
-  if(!pend.length){msg('No quedan puntos por revisar.','ok');render();return}
-  var pick;
-  if($('order').value==='doubt'){pend.sort(function(a,b){return a.confidence-b.confidence||a.start-b.start});pick=pend[0]}
-  else{var cur=after!=null&&pt(after)?pt(after).start:-1;
-    pend.sort(function(a,b){return a.start-b.start});
-    pick=pend.filter(function(p){return p.start>cur})[0]||pend[0]}
+  if(!pend.length)return null;
+  if($('order').value==='doubt'){pend.sort(function(a,b){return a.confidence-b.confidence||a.start-b.start});return pend[0]}
+  var cur=after!=null&&pt(after)?pt(after).start:-1;
+  pend.sort(function(a,b){return a.start-b.start});
+  return pend.filter(function(p){return p.start>cur})[0]||pend[0]}
+function next(after){
+  var pick=pickNext(after);
+  if(!pick){msg('No quedan puntos por revisar.','ok');render();return}
   choose(pick.id)}
+var warming=false;
+function prefetch(){
+  var p=sel!==null?pickNext(sel):null;if(!p||warming)return;
+  warming=true;
+  api('/api/revision/'+NAME+'/clip',{start:Math.max(0,p.start-PAD),end:Math.min(S.duration,p.end+PAD)})
+  .then(function(r){return r.job?wait(r.job):null}).catch(function(){}).then(function(){warming=false})}
 function review(){if(sel===null)return;var id=sel;post('cambiar',{id:id,fields:{status:'reviewed'}}).then(function(r){
   if(apply(r))next(id)})}
 $('done').onclick=review;$('create').onclick=create;$('mi').onclick=setStart;$('mo').onclick=setEnd;

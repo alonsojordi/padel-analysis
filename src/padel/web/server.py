@@ -37,6 +37,7 @@ from padel.players.anchors import ANCHOR_DIR
 from padel.players.identity import PLAYER_IDS
 from padel.players.track_stage import load_tracks
 from padel.points import review as rv
+from padel.points.segment import POINTS_FILE
 from padel.report.html import HEATMAP_DIR, NAMES_FILE, REPORT_FILE, load_names
 from padel.video.clips import CLIPS_DIR
 from padel.video.review_clip import REVIEW_CLIPS_DIR
@@ -73,6 +74,7 @@ class MatchEntry:
     name: str
     ready: bool  # has a report to look at
     calibrated: bool = False
+    has_points: bool = False
 
 
 def list_matches(work_dir: Path) -> list[MatchEntry]:
@@ -88,7 +90,14 @@ def list_matches(work_dir: Path) -> list[MatchEntry]:
             continue
         has_report = (d / REPORT_FILE).is_file()
         if has_report or (d / MATCH_FILE).is_file():
-            entries.append(MatchEntry(d.name, has_report, (d / CALIBRATION_FILE).is_file()))
+            entries.append(
+                MatchEntry(
+                    d.name,
+                    has_report,
+                    (d / CALIBRATION_FILE).is_file(),
+                    (d / POINTS_FILE).is_file(),
+                )
+            )
     return sorted(entries, key=lambda e: e.name, reverse=True)
 
 
@@ -106,6 +115,8 @@ def _item(e: MatchEntry) -> str:
             f'<button data-act="encolar" data-match="{name}">Procesar</button> '
             f'<a href="/calibrar/{name}?repetir=1">repetir calibración</a>'
         )
+        if e.has_points:
+            right += f' <a href="/revisar/{name}">Revisar puntos</a>'
     else:
         right = (
             f'<span class="estado">Falta calibrar</span> <a href="/calibrar/{name}">Calibrar</a>'

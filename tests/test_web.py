@@ -33,9 +33,9 @@ def _make_work(tmp_path: Path) -> Path:
 
 def test_list_matches(tmp_path: Path) -> None:
     got = list_matches(_make_work(tmp_path))
-    assert [(e.name, e.ready, e.calibrated) for e in got] == [
-        ("2026-01-02", True, False),
-        ("2026-01-01", False, False),
+    assert [(e.name, e.ready, e.calibrated, e.has_points) for e in got] == [
+        ("2026-01-02", True, False, False),
+        ("2026-01-01", False, False, False),
     ]
     assert list_matches(tmp_path / "no-existe") == []
 
@@ -360,3 +360,13 @@ def test_review_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert info is not None
     out = pipeline.cut_review_clip(Settings(paths=paths), "m1", 4.0, 36.0)
     assert out == {"file": "v_x.mp4", "start": 4.0, "end": 36.0}
+
+
+def test_review_link_appears_once_there_are_points(tmp_path: Path) -> None:
+    from padel.web.server import render_index
+
+    work = _make_work(tmp_path)
+    (work / "2026-01-01" / "calibration.json").write_text("{}", encoding="utf-8")
+    assert "/revisar/2026-01-01" not in render_index(list_matches(work))
+    (work / "2026-01-01" / "points.json").write_text("[]", encoding="utf-8")
+    assert "/revisar/2026-01-01" in render_index(list_matches(work))
