@@ -355,6 +355,7 @@ def test_review_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "error" in app.review_action("m1", "volar", {})
 
     monkeypatch.setattr(pipeline, "cut_window", lambda *a, **k: ("v_x.mp4", 4.0, 36.0))
+    monkeypatch.setattr(pipeline, "has_filter", lambda *a, **k: False)
     (tmp_path / "a.mov").write_bytes(b"x")
     info = srv.load_match(match_dir)
     assert info is not None
