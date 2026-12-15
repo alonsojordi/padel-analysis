@@ -301,3 +301,62 @@ def test_who_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert who.is_confirmed(match_dir)
     assert "error" in app.who_reset("2026-01-02")  # it is queued right now
     assert app.who_skip("nada") == {"error": "No encuentro ese partido."}
+
+
+def _real_match(work: Path, name: str) -> Path:
+    from datetime import UTC, datetime
+
+    from padel.core.match import MatchInfo
+    from padel.video.probe import VideoMeta
+
+    meta = VideoMeta(
+        duration_s=600.0, width=1920, height=1080, fps=30.0, frame_count=None, codec="hevc",
+        pix_fmt=None, color_transfer=None, rotation_deg=0, created_at=None,
+    )  # fmt: skip
+    info = MatchInfo(
+        name=name, source_file="a.mov", source_size=1, source=meta,
+        ingested_at=datetime.now(tz=UTC),
+    )  # fmt: skip
+    match_dir = work / name
+    match_dir.mkdir(parents=True, exist_ok=True)
+    (match_dir / "match.json").write_text(info.model_dump_json(), encoding="utf-8")
+    return match_dir
+
+
+def test_review_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from padel import pipeline
+    from padel.points.segment import Point, save_points
+    from padel.web import server as srv
+
+    work = tmp_path / "w"
+    match_dir = _real_match(work, "m1")
+    save_points(match_dir, [Point(10, 30, 0.9, 1.0), Point(40, 50, 0.3, 1.0)])
+    paths = PathsConfig(videos_dir=tmp_path, work_dir=work, models_dir=tmp_path)
+    app = srv.WebApp(Settings(paths=paths))
+
+    state = app.review_state("m1")
+    assert [p["id"] for p in state["points"]] == [1, 2]  # type: ignore[union-attr]
+    assert state["duration"] == 600.0
+    state = app.review_action(
+        "m1", "cambiar", {"id": 2, "fields": {"winner": "B", "status": "reviewed"}}
+    )
+    assert state["summary"] == {"total": 2, "reviewed": 1, "won_a": 0, "won_b": 1}
+    assert "error" in app.review_action("m1", "cambiar", {"id": 2, "fields": {"start": 49.9}})
+    assert "error" in app.review_action("m1", "cambiar", {"id": 2, "fields": {"nope": 1}})
+    assert "error" in app.review_action("m1", "partir", {"id": 1})  # missing the moment
+    state = app.review_action("m1", "anadir", {"start": 100, "end": 110})
+    assert state["created"] == 3 and len(state["points"]) == 3  # type: ignore[arg-type]
+    state = app.review_action("m1", "deshacer", {})
+    assert len(state["points"]) == 2  # type: ignore[arg-type]
+    state = app.review_action("m1", "terminar", {})
+    assert state["finished"] is True
+    assert (match_dir / "points_truth_revision.csv").is_file()
+    assert "error" in app.review_action("nada", "deshacer", {})
+    assert "error" in app.review_action("m1", "volar", {})
+
+    monkeypatch.setattr(pipeline, "cut_window", lambda *a, **k: ("v_x.mp4", 4.0, 36.0))
+    (tmp_path / "a.mov").write_bytes(b"x")
+    info = srv.load_match(match_dir)
+    assert info is not None
+    out = pipeline.cut_review_clip(Settings(paths=paths), "m1", 4.0, 36.0)
+    assert out == {"file": "v_x.mp4", "start": 4.0, "end": 36.0}

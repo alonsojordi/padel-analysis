@@ -377,3 +377,181 @@ $('skip').onclick=function(){api('/api/quien/'+NAME+'/omitir').then(function(r){
 
 def who_page() -> str:
     return _page("¿Quién es quién?", WHO_BODY, WHO_JS)
+
+
+REVIEW_BODY = """
+<p><a href="/">← Mis partidos</a></p>
+<h1>Revisar puntos</h1>
+<p class="sub" id="sub">Pulsa un tramo de la línea de tiempo. Pulsa un hueco para buscar puntos que faltan.</p>
+<p id="msg" class="msg"></p>
+<div id="timeline" style="position:relative;height:34px;background:#e4e8ee;border-radius:8px;
+cursor:pointer;margin:10px 0"></div>
+<div class="row"><span id="count" class="msg"></span>
+<label style="margin:0;font-weight:400">Siguiente: <select id="order" style="padding:4px">
+<option value="doubt">lo más dudoso primero</option><option value="time">por orden de tiempo</option>
+</select></label></div>
+<video id="v" controls style="width:100%;max-height:58vh;background:#000;border-radius:8px"></video>
+<div class="card" id="panel" style="display:none">
+  <div id="info" style="font-weight:600;margin-bottom:8px"></div>
+  <div class="row" id="limits"></div>
+  <div class="row" id="winner"></div>
+  <div class="row" id="result"></div>
+  <div class="row" id="hitter"></div>
+  <div class="row"><button id="done">Revisado y siguiente (Intro)</button></div>
+</div>
+<div class="card" id="free" style="display:none">
+  <div id="freeinfo"></div>
+  <div class="row"><button class="sec" id="mi">Inicio aquí (I)</button>
+  <button class="sec" id="mo">Fin aquí (O)</button>
+  <button id="create" disabled>Crear punto (Intro)</button></div>
+</div>
+<div class="row"><button class="sec" id="undo">Deshacer (Ctrl+Z)</button>
+<button class="sec" id="finish">Dar por terminada la revisión</button>
+<button class="sec" id="report">Actualizar informe</button></div>
+<details class="card"><summary>Atajos de teclado</summary>
+<p>Espacio: pausa/reproducir · ← →: 1 s atrás/adelante (con Mayús, 0,2 s) · I: inicio aquí ·
+O: fin aquí · S: partir aquí · U: unir con el siguiente · Supr: borrar · Intro: revisado y siguiente ·
+1 / 2: gana J1-J2 / J3-J4 · G: ganador · N: error no forzado · F: error forzado · ?: no sé ·
+Q W E R: último golpe de J1 J2 J3 J4 · Ctrl+Z: deshacer</p></details>
+"""
+
+REVIEW_JS = """
+var NAME=location.pathname.split('/').pop(), $=function(i){return document.getElementById(i)};
+var S=null, sel=null, win=null, marks={i:null,o:null}, free=null, busy=false;
+var PAD=6, FREE_HALF=20, v=$('v');
+function msg(t,cls){$('msg').className='msg '+(cls||'');$('msg').textContent=t||''}
+function fmt(t){var m=Math.floor(t/60),s=t-60*m;return m+':'+(s<10?'0':'')+s.toFixed(1)}
+function pt(id){return S.points.filter(function(p){return p.id===id})[0]||null}
+function now(){return win?win.start+v.currentTime:0}
+function post(act,body){return api('/api/revision/'+NAME+'/'+act,body||{})}
+function apply(r){
+  if(r.error){msg(r.error,'err');return false}
+  S=r;msg('');render();return true}
+function color(p){
+  if(p.status==='reviewed')return '#2e9e5b';
+  return p.confidence<S.doubt_below?'#f0a030':'#9aa4b2'}
+function render(){
+  var tl=$('timeline');tl.innerHTML='';
+  S.points.forEach(function(p){
+    var d=document.createElement('div');
+    d.style.cssText='position:absolute;top:3px;height:28px;border-radius:4px;min-width:4px;background:'
+      +color(p)+';left:'+(100*p.start/S.duration)+'%;width:'+(100*(p.end-p.start)/S.duration)+'%'
+      +(p.id===sel?';outline:3px solid #0b5cad':'');
+    d.title='Punto '+fmt(p.start)+' a '+fmt(p.end);
+    d.onclick=function(e){e.stopPropagation();choose(p.id)};tl.appendChild(d)});
+  var s=S.summary;
+  $('count').textContent=s.reviewed+' de '+s.total+' puntos revisados · gana J1-J2: '+s.won_a+' · J3-J4: '+s.won_b
+    +(S.finished?' · revisión terminada':'');
+  $('undo').disabled=!S.can_undo;
+  var p=sel!==null?pt(sel):null;
+  $('panel').style.display=p?'block':'none';
+  if(p)panel(p);
+}
+function toggles(boxId,items,field,cur){
+  var box=$(boxId);box.innerHTML='';
+  items.forEach(function(it){var b=document.createElement('button');
+    b.className=cur===it[0]?'':'sec';b.textContent=it[1];
+    b.onclick=function(){var f={};f[field]=it[0];change(f)};box.appendChild(b)})}
+function panel(p){
+  $('info').textContent='Punto '+fmt(p.start)+' → '+fmt(p.end)+' ('+(p.end-p.start).toFixed(1)+' s) · confianza '
+    +Math.round(100*p.confidence)+' %'+(p.origin==='manual'?' · añadido a mano':'')
+    +(p.status==='reviewed'?' · revisado':'');
+  var lim=$('limits');lim.innerHTML='';
+  [['Inicio aquí (I)',setStart],['Fin aquí (O)',setEnd],['Partir aquí (S)',split],['Unir con el siguiente (U)',join],
+   ['Borrar (Supr)',del]].forEach(function(x){var b=document.createElement('button');b.className='sec';
+    b.textContent=x[0];b.onclick=x[1];lim.appendChild(b)});
+  toggles('winner',[['A','Gana J1-J2 (1)'],['B','Gana J3-J4 (2)']],'winner',p.winner);
+  toggles('result',[['winner','Ganador (G)'],['unforced','Error no forzado (N)'],['forced','Error forzado (F)'],
+    ['unknown','No sé (?)']],'result',p.result);
+  toggles('hitter',[['J1','Último golpe J1 (Q)'],['J2','J2 (W)'],['J3','J3 (E)'],['J4','J4 (R)'],
+    ['unknown','No sé']],'last_hitter',p.last_hitter);
+}
+function clip(a,b,keep){
+  msg('Preparando el vídeo… (unos segundos)');busy=true;
+  return api('/api/revision/'+NAME+'/clip',{start:a,end:b}).then(function(r){
+    if(r.error)throw new Error(r.error);return wait(r.job)}).then(function(r){
+    win={start:r.start,end:r.end};v.src='/m/'+NAME+'/revision_clips/'+r.file;
+    v.onloadedmetadata=function(){v.currentTime=keep!=null?Math.max(0,keep-r.start):Math.min(PAD,v.duration||PAD);
+      v.play().catch(function(){})};
+    msg('');busy=false}).catch(function(e){busy=false;msg(e.message,'err')})}
+function choose(id){
+  sel=id;free=null;$('free').style.display='none';var p=pt(id);render();
+  if(p)clip(Math.max(0,p.start-PAD),Math.min(S.duration,p.end+PAD))}
+function openFree(t){
+  sel=null;render();free=t;marks={i:null,o:null};$('free').style.display='block';freeInfo();
+  clip(Math.max(0,t-FREE_HALF),Math.min(S.duration,t+FREE_HALF))}
+function freeInfo(){
+  $('freeinfo').textContent='Tramo sin puntos. Busca dónde empieza y acaba un punto que falta y márcalo. Inicio: '
+    +(marks.i==null?'—':fmt(marks.i))+' · Fin: '+(marks.o==null?'—':fmt(marks.o));
+  $('create').disabled=!(marks.i!=null&&marks.o!=null&&Math.abs(marks.o-marks.i)>=0.5)}
+$('timeline').onclick=function(e){var r=this.getBoundingClientRect();
+  if(S)openFree((e.clientX-r.left)/r.width*S.duration)};
+function change(fields){
+  if(sel===null)return;
+  post('cambiar',{id:sel,fields:fields}).then(function(r){var keep=now();
+    if(apply(r)){var p=pt(sel);if(p&&win&&('start' in fields||'end' in fields)&&
+      (p.start<win.start+1||p.end>win.end-1))clip(Math.max(0,p.start-PAD),Math.min(S.duration,p.end+PAD),keep)}})}
+function setStart(){if(free!=null){marks.i=now();freeInfo()}else change({start:Math.round(now()*100)/100})}
+function setEnd(){if(free!=null){marks.o=now();freeInfo()}else change({end:Math.round(now()*100)/100})}
+function split(){if(sel===null)return;var keep=now();
+  post('partir',{id:sel,t:keep}).then(function(r){if(apply(r)){var q=S.points.filter(function(p){
+    return p.start<=keep&&p.end>=keep})[0];if(q)sel=q.id;render()}})}
+function join(){if(sel!==null)post('unir',{id:sel}).then(function(r){if(apply(r))choose(sel)})}
+function del(){if(sel===null)return;var id=sel;post('borrar',{id:id}).then(function(r){
+  if(apply(r)){sel=null;next(null)}})}
+function create(){if(marks.i==null||marks.o==null)return;
+  post('anadir',{start:Math.min(marks.i,marks.o),end:Math.max(marks.i,marks.o)}).then(function(r){
+    if(apply(r)){free=null;$('free').style.display='none';choose(r.created)}})}
+function next(after){
+  var pend=S.points.filter(function(p){return p.status==='pending'});
+  if(!pend.length){msg('No quedan puntos por revisar.','ok');render();return}
+  var pick;
+  if($('order').value==='doubt'){pend.sort(function(a,b){return a.confidence-b.confidence||a.start-b.start});pick=pend[0]}
+  else{var cur=after!=null&&pt(after)?pt(after).start:-1;
+    pend.sort(function(a,b){return a.start-b.start});
+    pick=pend.filter(function(p){return p.start>cur})[0]||pend[0]}
+  choose(pick.id)}
+function review(){if(sel===null)return;var id=sel;post('cambiar',{id:id,fields:{status:'reviewed'}}).then(function(r){
+  if(apply(r))next(id)})}
+$('done').onclick=review;$('create').onclick=create;$('mi').onclick=setStart;$('mo').onclick=setEnd;
+$('undo').onclick=function(){post('deshacer').then(function(r){if(apply(r)){
+  if(sel!==null&&!pt(sel))sel=null;render()}})};
+$('finish').onclick=function(){post('terminar').then(function(r){if(apply(r))
+  msg('Revisión terminada: guardada como referencia (points_truth_revision.csv). Pulsa «Actualizar informe» para usarla.','ok')})};
+$('report').onclick=function(){api('/api/revision/'+NAME+'/informe').then(function(r){
+  if(r.error)msg(r.error,'err');else msg('Actualizando el informe… mira el progreso en «Mis partidos».','ok')})};
+document.addEventListener('keydown',function(e){
+  var tag=(e.target.tagName||'').toLowerCase();if(tag==='input'||tag==='select'||tag==='textarea')return;
+  var k=e.key,ctrl=e.ctrlKey||e.metaKey;
+  if(ctrl&&k.toLowerCase()==='z'){e.preventDefault();$('undo').click();return}
+  if(ctrl||e.altKey)return;
+  var handled=true;
+  if(k===' '){if(v.paused)v.play();else v.pause()}
+  else if(k==='ArrowLeft')v.currentTime=Math.max(0,v.currentTime-(e.shiftKey?0.2:1));
+  else if(k==='ArrowRight')v.currentTime=v.currentTime+(e.shiftKey?0.2:1);
+  else if(k==='i'||k==='I')setStart();
+  else if(k==='o'||k==='O')setEnd();
+  else if(k==='s'||k==='S')split();
+  else if(k==='u'||k==='U')join();
+  else if(k==='Delete')del();
+  else if(k==='Enter'){if(free!=null)create();else review()}
+  else if(k==='1')change({winner:'A'});else if(k==='2')change({winner:'B'});
+  else if(k==='g'||k==='G')change({result:'winner'});
+  else if(k==='n'||k==='N')change({result:'unforced'});
+  else if(k==='f'||k==='F')change({result:'forced'});
+  else if(k==='?')change({result:'unknown'});
+  else if(k==='q'||k==='Q')change({last_hitter:'J1'});
+  else if(k==='w'||k==='W')change({last_hitter:'J2'});
+  else if(k==='e'||k==='E')change({last_hitter:'J3'});
+  else if(k==='r'||k==='R')change({last_hitter:'J4'});
+  else handled=false;
+  if(handled)e.preventDefault();
+});
+fetch('/api/revision/'+NAME).then(function(r){return r.json()}).then(function(r){
+  if(r.error){msg(r.error,'err');return}
+  S=r;render();next(null)});
+"""
+
+
+def review_page() -> str:
+    return _page("Revisar puntos", REVIEW_BODY, REVIEW_JS)

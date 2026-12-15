@@ -8,6 +8,7 @@ and unchanged is skipped (chunks with a checkpoint, files that exist).
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import platform
 import time
@@ -35,18 +36,21 @@ from padel.players.detect_stage import DetectSettings, run_detect
 from padel.players.identity import PLAYER_IDS
 from padel.players.track_stage import Tracks, load_tracks, run_track
 from padel.points.audio import AUDIO_FILE, extract_audio, load_hits
-from padel.points.segment import Point, find_points, load_points, save_points, smooth_activity
+from padel.points.review import effective_points, has_review
+from padel.points.segment import Point, find_points, save_points, smooth_activity
 from padel.points.windows import covered, play_windows, windows_digest
 from padel.report.heatmap import write_map
 from padel.report.html import write_report
-from padel.video.clips import ClipError, make_clips
+from padel.video.clips import CLIPS_DIR, ClipError, make_clips
 from padel.video.frames import OriginalVideo, ProxyVideo, VideoSource, clip_filter
 from padel.video.probe import ToolMissingError
 from padel.video.proxy import PROXY_NAME, has_filter
+from padel.video.review_clip import cut_window
 from padel.vision.detector import backend_name, open_detector
 
 Progress = Callable[[int, int], None]
 DETECTOR_FILE = "rfdetr-nano.onnx"
+CLIPS_SIGNATURE = "puntos.firma"  # which points the numbered clips were cut for
 
 
 class PipelineError(Exception):
@@ -234,6 +238,23 @@ def find_match_points(settings: Settings, match: str) -> tuple[list[Point], bool
     return found, hits is not None
 
 
+def _drop_stale_clips(match_dir: Path, points: list[Point]) -> None:
+    """Clips are numbered by position: if the points changed, the old clips are wrong."""
+    clips = match_dir / CLIPS_DIR
+    signature = json.dumps([[round(p.start, 2), round(p.end, 2)] for p in points])
+    mark = clips / CLIPS_SIGNATURE
+    known = mark.is_file()
+    # Clips made before any review have no mark: they are trusted unless a review exists now.
+    changed = (known and mark.read_text(encoding="utf-8") != signature) or (
+        not known and has_review(match_dir)
+    )
+    if clips.is_dir() and changed:
+        for old in clips.glob("punto-*.mp4"):
+            old.unlink()
+    clips.mkdir(exist_ok=True)
+    mark.write_text(signature, encoding="utf-8")
+
+
 @dataclass(frozen=True)
 class ReportOutcome:
     path: Path
@@ -248,7 +269,9 @@ def build_report(
     info = load_match(match_dir)
     if info is None:
         raise PipelineError("Calcula antes las métricas: padel metrics")
-    points = load_points(match_dir)
+    points = effective_points(match_dir)  # reviewed points if the user reviewed them
+    if points is not None:
+        _drop_stale_clips(match_dir, points)
     original = source_video(info, settings.paths.videos_dir)
     proxy = match_dir / PROXY_NAME
     clip_source = original or (proxy if proxy.is_file() else None)
@@ -259,7 +282,7 @@ def build_report(
             make_clips(match_dir, clip_source, points, info.source.duration_s, progress, vf)
         except (ClipError, ToolMissingError) as exc:
             warning = str(exc)
-    path = write_report(match_dir, match)
+    path = write_report(match_dir, match, points)
     if path is None:
         raise PipelineError("Calcula antes las métricas: padel metrics")
     return ReportOutcome(path, warning)
@@ -273,3 +296,22 @@ def prepare_who(settings: Settings, match: str) -> int:
         raise PipelineError("Procesa antes el partido: padel process")
     video = open_match_video(settings.paths.videos_dir, match_dir, info)
     return who.prepare(match_dir, tracks, video, load_start(match_dir))
+
+
+def cut_review_clip(settings: Settings, match: str, start: float, end: float) -> dict[str, object]:
+    """Cut a window of the match for the review page. Returns its file and limits."""
+    match_dir = settings.paths.work_dir / match
+    info = load_match(match_dir)
+    if info is None:
+        raise PipelineError("No encuentro ese partido.")
+    original = source_video(info, settings.paths.videos_dir)
+    proxy = match_dir / PROXY_NAME
+    source = original or (proxy if proxy.is_file() else None)
+    if source is None:
+        raise PipelineError("No encuentro el vídeo original. Déjalo en la carpeta de vídeos.")
+    vf = clip_filter(info.source, zscale=has_filter("zscale")) if original else None
+    try:
+        name, a, b = cut_window(match_dir, source, start, end, info.source.duration_s, vf)
+    except (ClipError, ToolMissingError) as exc:
+        raise PipelineError(str(exc)) from None
+    return {"file": name, "start": a, "end": b}

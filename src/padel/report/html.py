@@ -232,12 +232,16 @@ a la red.</li>
 """
 
 
-def write_report(match_dir: Path, name: str) -> Path | None:
-    """Write ``report.html`` in the match folder. ``None`` if positions are missing."""
+def write_report(match_dir: Path, name: str, points: list[Point] | None = None) -> Path | None:
+    """Write ``report.html`` in the match folder. ``None`` if positions are missing.
+
+    ``points`` are the reviewed points; without them the detected ones are used.
+    """
     pos = load_positions(match_dir)
     if pos is None:
         return None
-    html = render_report(name, compute_metrics(pos), load_points(match_dir), match_dir)
+    shown = points if points is not None else load_points(match_dir)
+    html = render_report(name, compute_metrics(pos), shown, match_dir)
     path = match_dir / REPORT_FILE
     path.write_text(html, encoding="utf-8")
     return path
