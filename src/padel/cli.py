@@ -904,7 +904,7 @@ def ball_cmd(
 @app.command("bola-puntos")
 def ball_points_cmd(
     match: Annotated[str, typer.Argument(help="Partido con puntos.")],
-    fps: Annotated[float, typer.Option(help="Fotogramas por segundo a analizar.")] = 20.0,
+    fps: Annotated[float, typer.Option(help="Fotogramas por segundo a analizar.")] = 60.0,
     limite: Annotated[
         float | None, typer.Option(help="Solo los primeros puntos hasta sumar estos segundos.")
     ] = None,
