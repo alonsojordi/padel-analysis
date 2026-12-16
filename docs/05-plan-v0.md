@@ -1,6 +1,6 @@
 # Plan v0 por iteraciones
 
-Cada tarea termina con: código + tests + `ruff`/`mypy`/`pytest` en verde + nota en `docs/06-resultados-v0.md` si hay números.
+Cada tarea termina con: código + tests + `ruff`/`mypy`/`pytest` en verde + nota en `docs/06-resultados.md` si hay números.
 
 ## Iteración 0 — Base del proyecto
 - **T-01** `pyproject.toml` con `uv`, estructura `src/padel/`, `ruff`, `mypy --strict`, `pytest`, CLI `padel --help` con `typer`.
@@ -56,7 +56,7 @@ Hecho cuando: el informe se abre sin conexión y los clips cuadran con los punto
 Hecho cuando: hay números para decidir si hace falta ajuste fino o cambiar de cámara.
 
 ## Iteración 8 — Cierre de la v0
-- **T-70** `docs/06-resultados-v0.md` completo: tiempos, precisión, qué funciona y qué no con la cámara baja.
+- **T-70** `docs/06-resultados.md` completo: tiempos, precisión, qué funciona y qué no con la cámara baja.
 - **T-71** Propuesta de siguiente paso: ajuste fino (y dónde entrenar sin GPU), ADR 0005 de stack de la v1.
 
 ## Tareas del autor

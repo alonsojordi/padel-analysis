@@ -30,7 +30,7 @@ El montaje es **un solo móvil a 1-1,7 m de altura, pegado al cristal de fondo**
 ## Qué esperar de este montaje
 - Pareja cercana: posición ≈ 0,3 m de error y físico razonables.
 - Pareja lejana: posiciones menos fiables (1 px = 0,2-0,4 m); sus métricas se marcan como aproximadas.
-- Bola: mejor en la mitad lejana y en el aire que en la cercana (TrackNetV3, ver `06-resultados-v0.md`).
+- Bola: mejor en la mitad lejana y en el aire que en la cercana (TrackNetV3, ver `06-resultados.md`).
 
 ## Qué se aprendió de la calibración (iteración 1)
 Con el montaje bajo (~1 m) la red tapa la línea de saque lejana y no hay líneas laterales pintadas, así que solo la línea de saque cercana y la central se detectan solas; el resto se marca con 4 clics (ADR 0003). Un pixel en el fondo lejano son 0,2-0,4 m. Los dos postes de la puerta del cristal en primer plano tapan franjas de imagen. Es una limitación asumida del montaje (ADR 0008).

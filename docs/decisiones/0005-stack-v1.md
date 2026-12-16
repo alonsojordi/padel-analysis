@@ -3,7 +3,7 @@
 Estado: **aceptado** (14 dic 2026). El autor elige **interfaz web local abierta en el navegador**.
 
 ## Contexto
-La v0 es una línea de comandos que funciona en un portátil Windows sin GPU, con todo el proceso local y los vídeos sin salir del ordenador. Un partido de 25 min tarda ~2,5 h. Resultados en `docs/06-resultados-v0.md`.
+La v0 es una línea de comandos que funciona en un portátil Windows sin GPU, con todo el proceso local y los vídeos sin salir del ordenador. Un partido de 25 min tarda ~2,5 h. Resultados en `docs/06-resultados.md`.
 
 ## Propuesta
 - **Aplicación de escritorio para Windows**, con un asistente de pocos pasos (elegir vídeo, 4 clics de pista, confirmar jugadores, dejar procesar, ver el informe). Sin servidores ni cuentas.
