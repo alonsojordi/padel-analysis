@@ -346,3 +346,13 @@ En la lista, los partidos con informe tienen un botón «Seguir la bola» que me
 
 ### Guía de uso en la web (15 dic 2026)
 Página `/guia` con enlace fijo («Inicio · Guía») arriba de todas las pantallas y un recuadro «Para empezar» con los 4 pasos en el inicio, que se cierra y no vuelve a salir (se recuerda en el navegador). Texto en castellano llano: pasos, tiempos, atajos de teclado de la revisión, qué hacer si algo falla y privacidad. Sin capturas de partidos reales (repositorio público). Se actualiza con cada función nueva.
+
+### B1: corrección, la bola se sigue a 60 fotogramas/s (16 dic 2026)
+Las mediciones de B1 del 15 dic (20 fps, motor híbrido) eran de velocidad y de coherencia entre motores, no de acierto. La prueba de golpes mostró que a 20 fps el modelo no sigue la bola. Comprobado contra las marcas manuales del partido 1209 (un minuto de juego, 134 instantes con la bola visible; acierto = a ≤15 px de la marca):
+
+| Fps | Cuando dice «aquí está la bola», acierta | De las veces que la bola se veía, la encuentra |
+|---|---|---|
+| 20 | 54 % | 28 % |
+| 60 | 83 % | 68 % |
+
+En el partido 1158 (no usado para ajustar), 30 imágenes revisadas por el autor (círculo sobre la bola): a 20 fps 3 de 12 seguras; a 60 fps 7 de 12. Fallos típicos: poste negro, cinta de la red, cristal del fondo. El modelo se ajustó con 60 fps y con ventanas de 8 fotogramas, y a 20 ve un movimiento distinto. Por fiabilidad, el valor por defecto pasa a **60 fps** (la CPU tarda ≈2,5 veces más: unas 5 h por partido de 90 min con el motor híbrido, estimado, no medido en un partido entero). Además, el motor híbrido se quedó colgado una vez en el portátil: ahora cada ventana tiene un límite de 120 s; si un motor no responde se deja de usar y sigue el otro, y si ninguno responde se avisa.

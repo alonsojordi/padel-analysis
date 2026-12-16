@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import json
 import queue
+import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -95,6 +95,26 @@ def open_sessions(model: Path, backend: str) -> list[Any]:
     return [ort.InferenceSession(str(model), providers=["CPUExecutionProvider"])]
 
 
+class TrackNetStuckError(RuntimeError):
+    """Every engine stopped answering (the safe message is in Spanish)."""
+
+
+WINDOW_TIMEOUT_S = 120.0  # a window takes about a second; far longer means the engine hung
+
+
+def call_with_timeout(fn: Callable[[], Any], timeout: float) -> Any | None:
+    """Result of ``fn()`` or ``None`` if it does not finish in time (its thread is abandoned)."""
+    box: list[Any] = []
+
+    def run() -> None:
+        box.append(fn())
+
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    th.join(timeout)
+    return box[0] if box else None
+
+
 class TrackNetBallTracker:
     """Ball positions from the exported TrackNetV3 model (one per frame where it fires)."""
 
@@ -110,6 +130,7 @@ class TrackNetBallTracker:
         if sessions is None:
             sessions = [session] if session is not None else open_sessions(model, "cpu")
         self.sessions = list(sessions)
+        self.window_timeout_s = WINDOW_TIMEOUT_S
         self.session = self.sessions[0]
 
     def track(
@@ -121,30 +142,65 @@ class TrackNetBallTracker:
         scale = (w / self.size[0], h / self.size[1])
         background = median_background(frames, self.size) if self.bg_mode == "concat" else None
         starts = list(range(0, len(frames), self.seq_len))
-        free: queue.Queue[Any] = queue.Queue()
-        for sess in self.sessions:
-            free.put(sess)
+        todo: queue.Queue[int] = queue.Queue()
+        for start in starts:
+            todo.put(start)
+        heats: dict[int, FloatArray] = {}
+        lock = threading.Lock()
+        alive = len(self.sessions)
 
-        def run_window(start: int) -> tuple[int, int, FloatArray]:
+        def make_blob(start: int) -> FloatArray:
             window = list(frames[start : start + self.seq_len])
-            real = len(window)
-            window += [window[-1]] * (self.seq_len - real)  # pad the last window
-            blob = prepare_window(window, background, self.size)
-            sess = free.get()
-            try:
-                heat = sess.run(None, {"frames": blob})[0]
-            finally:
-                free.put(sess)
-            return start, real, heat
+            window += [window[-1]] * (self.seq_len - len(window))  # pad the last window
+            return prepare_window(window, background, self.size)
 
+        def worker(sess: Any) -> None:
+            nonlocal alive
+            while True:
+                try:
+                    start = todo.get_nowait()
+                except queue.Empty:
+                    with lock:
+                        if len(heats) == len(starts):
+                            return
+                    threading.Event().wait(0.05)  # a window may still come back
+                    continue
+                blob = make_blob(start)
+
+                def infer(sess: Any = sess, blob: FloatArray = blob) -> FloatArray:
+                    result: FloatArray = sess.run(None, {"frames": blob})[0]
+                    return result
+
+                heat = call_with_timeout(infer, self.window_timeout_s)
+                with lock:
+                    if heat is None:  # stuck: give the window back and stop using this session
+                        todo.put(start)
+                        alive -= 1
+                        return
+                    heats[start] = heat
+
+        threads = [threading.Thread(target=worker, args=(s,), daemon=True) for s in self.sessions]
+        for th in threads:
+            th.start()
+        while True:
+            for th in threads:
+                th.join(timeout=0.2)
+            with lock:
+                done_n = len(heats)
+                if done_n == len(starts):
+                    break
+                dead = alive <= 0
+            if progress is not None:
+                progress(min(done_n * self.seq_len, len(frames)), len(frames))
+            if dead:
+                raise TrackNetStuckError("El motor de la bola no responde.")
         out: list[BallObservation] = []
-        with ThreadPoolExecutor(max_workers=len(self.sessions)) as pool:
-            # windows go out in order; results come back in order, so the track stays ordered
-            for done, (start, real, heat) in enumerate(pool.map(run_window, starts), 1):
-                for k in range(real):
-                    point = locate(heat[0, k], scale)
-                    if point is not None:
-                        out.append(BallObservation(start + k, point[0], point[1], True))
-                if progress is not None:
-                    progress(min(done * self.seq_len, len(frames)), len(frames))
+        for start in starts:
+            real = min(self.seq_len, len(frames) - start)
+            for k in range(real):
+                point = locate(heats[start][0, k], scale)
+                if point is not None:
+                    out.append(BallObservation(start + k, point[0], point[1], True))
+        if progress is not None:
+            progress(len(frames), len(frames))
         return out

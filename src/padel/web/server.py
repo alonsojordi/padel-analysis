@@ -109,7 +109,7 @@ def _item(e: MatchEntry) -> str:
             f'<button class="sec" data-act="repetir-quien" data-match="{name}">'
             "Repetir quién es quién</button> "
             f'<button class="sec" data-act="bola" data-match="{name}" '
-            'title="Tarda unas 2 horas en un partido de 90 min. Mejor tras revisar los puntos.">'
+            'title="Tarda unas 5 h en un partido de 90 min. Mejor tras revisar los puntos.">'
             "Seguir la bola</button>"
         )
     elif e.calibrated:

@@ -329,6 +329,6 @@ def test_worker_ball_task_only_follows_the_ball(
     monkeypatch.setattr(pipeline, "detect_and_track", never)
     paths = PathsConfig(videos_dir=tmp_path, work_dir=tmp_path / "w", models_dir=tmp_path)
     assert worker.run(Settings(paths=paths), "m1", "ball") == 0
-    assert seen == [20.0]
+    assert seen == [60.0]
     state = json.loads((tmp_path / "w" / "m1" / PROGRESS_FILE).read_text(encoding="utf-8"))
     assert state["state"] == "done"

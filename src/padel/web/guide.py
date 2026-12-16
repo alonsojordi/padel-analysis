@@ -63,7 +63,7 @@ gana) · Ctrl+Z (deshacer).</p></div>
 
 <div class="card"><h2>6. Informe y bola</h2>
 <p>«Ver informe» abre el resumen con mapas de calor, distancias y clips. «Seguir la bola» es
-opcional y añade unas 2 horas por partido de 90 minutos; conviene pulsarlo después de revisar
+opcional y añade unas 5 horas por partido de 90 minutos; conviene pulsarlo después de revisar
 los puntos.</p></div>
 
 <div class="card"><h2>Si algo falla</h2>
