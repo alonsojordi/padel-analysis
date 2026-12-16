@@ -129,3 +129,44 @@ def test_tracknet_runs_windows_on_several_sessions_in_order(tmp_path) -> None:  
     two = TrackNetBallTracker(model, sessions=[Stub(), Stub()]).track(frames)
     assert [o.frame for o in two] == [o.frame for o in one] == sorted(o.frame for o in one)
     assert [(o.x, o.y) for o in two] == [(o.x, o.y) for o in one]
+
+
+def _stub_model(tmp_path):  # type: ignore[no-untyped-def]
+    import json
+
+    model = tmp_path / "m.onnx"
+    model.with_suffix(".json").write_text(
+        json.dumps({"seq_len": 2, "bg_mode": "", "width": 8, "height": 8}), encoding="utf-8"
+    )
+    return model
+
+
+def test_stuck_engine_is_dropped_and_the_other_one_finishes(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import threading
+
+    import numpy as np
+
+    from padel.ball.tracknet import TrackNetBallTracker, TrackNetStuckError
+
+    class Good:
+        def run(self, _n, feed):  # type: ignore[no-untyped-def]
+            heat = np.zeros((1, 2, 8, 8), dtype=np.float32)
+            heat[0, :, 2:5, 3:4] = 1.0
+            return [heat]
+
+    class Hung:
+        def run(self, _n, feed):  # type: ignore[no-untyped-def]
+            threading.Event().wait(30)
+
+    frames = [np.zeros((8, 8, 3), dtype=np.uint8) for _ in range(8)]
+    tracker = TrackNetBallTracker(_stub_model(tmp_path), sessions=[Hung(), Good()])
+    tracker.window_timeout_s = 0.3
+    obs = tracker.track(frames)
+    assert [o.frame for o in obs] == list(range(8))  # nothing lost, in order
+
+    only_hung = TrackNetBallTracker(_stub_model(tmp_path), sessions=[Hung()])
+    only_hung.window_timeout_s = 0.2
+    import pytest
+
+    with pytest.raises(TrackNetStuckError):
+        only_hung.track(frames)

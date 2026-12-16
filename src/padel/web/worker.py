@@ -22,7 +22,7 @@ from padel.web.queue import BALL_STEP_NAME, PROGRESS_FILE, STEP_NAMES
 
 WRITE_EVERY_S = 0.5
 EXIT_PARENT_GONE = 3
-BALL_FPS = 20.0  # frames per second followed (measured cost in docs/06)
+BALL_FPS = 60.0  # frames per second followed: the model was fitted at 60 (20 failed, docs/06)
 ERROR_LOG = "procesado_error.txt"  # traceback for debugging; stays in the match folder
 
 
