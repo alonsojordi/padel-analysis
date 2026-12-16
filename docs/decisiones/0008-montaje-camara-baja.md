@@ -11,7 +11,7 @@ Los vídeos de prueba se graban con un móvil detrás del cristal de fondo, a 1-
 - `docs/03-guia-grabacion.md` recoge las buenas prácticas para esta altura.
 
 ## Consecuencias
-- Se retiran de los pendientes «grabar a 3-4 m» y todo lo que dependía de ello (ADR 0003, ADR 0005, plan v0). Lo ya escrito en `docs/06-resultados-v0.md` queda como histórico.
+- Se retiran de los pendientes «grabar a 3-4 m» y todo lo que dependía de ello (ADR 0003, ADR 0005, plan v0). Lo ya escrito en `docs/06-resultados.md` queda como histórico.
 - La calibración sigue siendo semiautomática (ADR 0003): la red tapa la línea de saque lejana y no hay líneas laterales.
 - Las posiciones de la mitad lejana serán menos fiables (1 px = 0,2-0,4 m): las métricas de ese lado se marcan como aproximadas.
 - Un partido grabado en 1,7 m (2026-12-08) es el partido de referencia nuevo para medir mejoras.

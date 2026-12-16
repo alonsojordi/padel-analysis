@@ -80,3 +80,11 @@ def test_hit_events_drop_long_loud_sounds(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(audio, "MAX_HIT_WIDTH_S", 0.1)
     times = audio.hit_times(x, rate)
     assert times.size == 1 and abs(times[0] - 1.0) < 0.1
+
+
+def test_clock_never_shows_sixty_seconds() -> None:
+    from padel.points.segment import clock
+
+    assert clock(599.97) == "10:00.0"
+    assert clock(65.04) == "1:05.0"
+    assert clock(0.0) == "0:00.0"
