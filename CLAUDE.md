@@ -34,7 +34,7 @@ Documentación (léela cuando la tarea lo requiera; no la cargues entera por def
 - Mide antes de optimizar: cualquier cambio en detección o tracking se acompaña de tiempos (`padel bench`) y precisión (`padel eval`).
 - **Banco de regresión:** antes de proponer cualquier cambio en detección, seguimiento, identidades o puntos, ejecuta `uv run padel regresion --procesar` en el portátil. Si algún partido empeora (identidades -2 puntos, puntos -1), no se fusiona. Las referencias están en las carpetas de trabajo, fuera del repo.
 - Si una decisión de arquitectura cambia, crea un ADR en `docs/decisiones/`.
-- Al terminar una iteración, actualiza `docs/06-resultados-v0.md` con números reales.
+- Al terminar una iteración, actualiza `docs/06-resultados.md` con números reales.
 - Si algo es ambiguo, pregunta antes de inventar.
 
 ## Privacidad (obligatorio, no negociable)
@@ -44,6 +44,7 @@ Documentación (léela cuando la tarea lo requiera; no la cargues entera por def
 - Los jugadores se identifican en datos y logs por `player_id`. Los nombres solo en `players.json` de la carpeta de trabajo.
 - Sin reconocimiento facial ni biométrico: la identidad la asigna el usuario al inicio y se mantiene por tracking.
 - Nada de datos personales en mensajes de error ni en logs.
+- Las imágenes y clips de jugadores solo los revisa el autor del proyecto. Claude no abre fotogramas de jugadores salvo que el autor lo pida o lo autorice por escrito para esa comprobación concreta; nunca los copia fuera de la carpeta de trabajo ni al repositorio. Para las pruebas automáticas usa solo datos sintéticos.
 
 ## Repositorio público (obligatorio)
 El repositorio es **público** (para tener CI gratuita). Todo lo que se sube lo puede ver cualquiera. Ver `docs/decisiones/0002-repositorio-publico.md`.

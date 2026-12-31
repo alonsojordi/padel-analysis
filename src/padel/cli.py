@@ -661,6 +661,7 @@ def points_cmd(
 ) -> None:
     """Busca el inicio y el final de cada punto a partir del movimiento de los jugadores (T-40)."""
     from padel.pipeline import PipelineError, find_match_points
+    from padel.points.segment import clock
 
     settings = _settings_or_exit(config)
     try:
@@ -673,8 +674,7 @@ def points_cmd(
     typer.echo(f"Puntos encontrados: {len(found)}")
     for k, p in enumerate(found, 1):
         typer.echo(
-            f"  {k:2d}. {p.start // 60:.0f}:{p.start % 60:04.1f} - "
-            f"{p.end // 60:.0f}:{p.end % 60:04.1f} ({p.end - p.start:4.1f} s, "
+            f"  {k:2d}. {clock(p.start)} - {clock(p.end)} ({p.end - p.start:4.1f} s, "
             f"confianza {p.confidence:.0%})"
         )
 
