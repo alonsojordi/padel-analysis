@@ -80,7 +80,7 @@ padel-analisis/
 ├─ .github/workflows/ci.yml        # ruff + mypy + pytest (sin vídeos)
 ├─ docs/
 │  ├─ 01-requisitos.md … 05-plan-v0.md
-│  ├─ 06-resultados-v0.md          # se rellena con números reales
+│  ├─ 06-resultados.md          # se rellena con números reales
 │  └─ decisiones/
 ├─ src/padel/
 │  ├─ cli.py                       # typer: ingest, calibrate, players, process, report, eval, bench, models
