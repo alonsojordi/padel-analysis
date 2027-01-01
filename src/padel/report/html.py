@@ -15,6 +15,8 @@ from padel.metrics.physical import MatchMetrics, PairMetrics, PlayerMetrics, com
 from padel.metrics.positions import load_positions
 from padel.points.segment import Point, load_points
 from padel.report.insights import PlayerNotes, key_points, pair_notes, player_notes
+from padel.report.won_lost import PAGE_FILE as WON_LOST_PAGE
+from padel.report.won_lost import write_page as write_won_lost
 from padel.video.clips import CLIPS_DIR, clip_name
 
 REPORT_FILE = "report.html"
@@ -241,7 +243,14 @@ def write_report(match_dir: Path, name: str, points: list[Point] | None = None) 
     if pos is None:
         return None
     shown = points if points is not None else load_points(match_dir)
-    html = render_report(name, compute_metrics(pos), shown, match_dir)
+    page = write_won_lost(match_dir, name, _CSS, load_names(match_dir))
+    link = (
+        f'<h2>Dónde se ganan y se pierden los puntos</h2><p><a href="{WON_LOST_PAGE}">'
+        "Ver los mapas de golpes ganadores y errores</a> (según los puntos que has revisado).</p>"
+        if page is not None
+        else ""
+    )
+    html = render_report(name, compute_metrics(pos), shown, match_dir, extra_html=link)
     path = match_dir / REPORT_FILE
     path.write_text(html, encoding="utf-8")
     return path

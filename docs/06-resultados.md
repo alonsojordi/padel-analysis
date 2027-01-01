@@ -362,3 +362,10 @@ Las mediciones de B1 del 15 dic (20 fps, motor híbrido) eran de velocidad y de 
 | 60 | 83 % | 68 % |
 
 En el partido 1158 (no usado para ajustar), 30 imágenes revisadas por el autor (círculo sobre la bola): a 20 fps 3 de 12 seguras; a 60 fps 7 de 12. Fallos típicos: poste negro, cinta de la red, cristal del fondo. El modelo se ajustó con 60 fps y con ventanas de 8 fotogramas, y a 20 ve un movimiento distinto. Por fiabilidad, el valor por defecto pasa a **60 fps** (la CPU tarda ≈2,5 veces más: unas 5 h por partido de 90 min con el motor híbrido, estimado, no medido en un partido entero). Además, el motor híbrido se quedó colgado una vez en el portátil: ahora cada ventana tiene un límite de 120 s; si un motor no responde se deja de usar y sigue el otro, y si ninguno responde se avisa.
+
+## Versión 1 · C1: dónde se ganan y se pierden los puntos
+
+- Página nueva `ganados_perdidos.html` (`src/padel/report/won_lost.py`), enlazada desde el informe y servida por la web. Para cada jugador y cada pareja, dos mapas de calor: puntos que acabaron con un golpe ganador y puntos que acabaron con un error (forzado o no). Se coloca donde estaba el jugador que dio el último golpe (mediana de su posición entre 2,0 y 0,5 s antes del final del punto).
+- Solo cuentan los puntos que el usuario ha revisado, con jugador del último golpe y resultado conocidos. La página dice cuántos faltan. Con menos de 10 puntos revisados por jugador avisa de que hay pocos datos, y recuerda que el lado lejano es aproximado.
+- No necesita la bola. Tiempo añadido: despreciable (se genera con el informe).
+- Pruebas: solo con datos sintéticos (`tests/test_won_lost.py`). **Sin medir con datos reales**: falta un partido con puntos revisados. La ventana de 2,0 a 0,5 s es una estimación y se comprobará entonces.

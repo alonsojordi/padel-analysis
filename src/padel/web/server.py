@@ -39,6 +39,7 @@ from padel.players.track_stage import load_tracks
 from padel.points import review as rv
 from padel.points.segment import POINTS_FILE
 from padel.report.html import HEATMAP_DIR, NAMES_FILE, REPORT_FILE, load_names
+from padel.report.won_lost import PAGE_FILE as WON_LOST_PAGE
 from padel.video.clips import CLIPS_DIR
 from padel.video.review_clip import REVIEW_CLIPS_DIR
 from padel.web import actions, pages
@@ -48,7 +49,7 @@ from padel.web.queue import ProcessingQueue, QueueError, subprocess_launcher
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 _PUBLIC_DIRS = (HEATMAP_DIR, CLIPS_DIR, ANCHOR_DIR, REVIEW_CLIPS_DIR)
-_PUBLIC_FILES = (REPORT_FILE, OVERLAY_FILE, actions.FRAME_FILE)
+_PUBLIC_FILES = (REPORT_FILE, OVERLAY_FILE, actions.FRAME_FILE, WON_LOST_PAGE)
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 MAX_BODY = 64 * 1024
 TOKEN_TTL_S = 30 * 60  # a video token stops working after this
