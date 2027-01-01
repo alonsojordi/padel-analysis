@@ -12,7 +12,7 @@ Se distribuyen con la aplicación. Solo licencias permitidas en `CLAUDE.md`.
 | annotated-types | 0.8.0 | MIT | https://github.com/annotated-types/annotated-types | Dependencia de pydantic | 6 dic 2026 |
 | typing-inspection | 0.4.5 | MIT | https://github.com/pydantic/typing-inspection | Dependencia de pydantic | 6 dic 2026 |
 | typing-extensions | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions | Dependencia de pydantic | 6 dic 2026 |
-| typer | 0.29.3 | MIT | https://github.com/fastapi/typer | CLI | 6 dic 2026 |
+| typer | 0.29.5 | MIT | https://github.com/fastapi/typer | CLI | 6 dic 2026 |
 | annotated-doc | 0.0.7 | MIT | https://github.com/fastapi/annotated-doc | Dependencia de typer | 6 dic 2026 |
 | rich | 15.0.0 | MIT | https://github.com/Textualize/rich | Barras de progreso con tiempo restante; también dependencia de typer | 6 dic 2026 |
 | markdown-it-py | 4.3.0 | MIT | https://github.com/executablebooks/markdown-it-py | Dependencia de rich | 6 dic 2026 |
@@ -34,8 +34,8 @@ No se distribuyen con la aplicación. Además de las licencias permitidas, aquí
 | Componente | Versión | Licencia | Fuente | Uso | Verificado |
 |---|---|---|---|---|---|
 | uv / uv_build | 0.11 / 0.13 | MIT OR Apache-2.0 | https://github.com/astral-sh/uv | Entorno, dependencias y backend de construcción | 6 dic 2026 |
-| ruff | 0.17.6 | MIT | https://github.com/astral-sh/ruff | Lint y formato | 6 dic 2026 |
-| mypy | 2.4.1 | MIT | https://github.com/python/mypy | Tipos (`--strict`) | 6 dic 2026 |
+| ruff | 0.17.8 | MIT | https://github.com/astral-sh/ruff | Lint y formato | 6 dic 2026 |
+| mypy | 2.5.0 | MIT | https://github.com/python/mypy | Tipos (`--strict`) | 6 dic 2026 |
 | mypy-extensions | 1.2.0 | MIT | https://github.com/python/mypy_extensions | Dependencia de mypy | 6 dic 2026 |
 | librt | 0.17.0 | MIT | https://pypi.org/project/librt/ | Dependencia de mypy | 6 dic 2026 |
 | ast-serialize | 0.13.1 | MIT | https://pypi.org/project/ast-serialize/ | Dependencia de mypy | 6 dic 2026 |
