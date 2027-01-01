@@ -365,7 +365,7 @@ En el partido 1158 (no usado para ajustar), 30 imágenes revisadas por el autor 
 
 ## Versión 1 · C1: dónde se ganan y se pierden los puntos
 
-- Nueva sección del informe (`src/padel/report/won_lost.py`): un mapa de la pista por jugador con un punto por cada punto revisado. Verde si terminó con un golpe ganador, rojo si terminó con un error (forzado o no). Se coloca donde estaba el jugador que dio el último golpe (mediana de su posición entre 2,0 y 0,5 s antes del final del punto).
-- Solo cuentan los puntos que el usuario ha revisado, con jugador del último golpe y resultado conocidos. El informe dice cuántos faltan. Con menos de 10 puntos por jugador avisa de que hay pocos datos.
-- No necesita la bola. Tiempo añadido: despreciable (se dibuja al generar el informe).
-- Pruebas: solo con datos sintéticos (`tests/test_won_lost.py`). **Sin medir con datos reales**: falta un partido con puntos revisados (pendiente de que el usuario los revise). La ventana de 2,0 a 0,5 s es una estimación y se comprobará entonces.
+- Página nueva `ganados_perdidos.html` (`src/padel/report/won_lost.py`), enlazada desde el informe y servida por la web. Para cada jugador y cada pareja, dos mapas de calor: puntos que acabaron con un golpe ganador y puntos que acabaron con un error (forzado o no). Se coloca donde estaba el jugador que dio el último golpe (mediana de su posición entre 2,0 y 0,5 s antes del final del punto).
+- Solo cuentan los puntos que el usuario ha revisado, con jugador del último golpe y resultado conocidos. La página dice cuántos faltan. Con menos de 10 puntos revisados por jugador avisa de que hay pocos datos, y recuerda que el lado lejano es aproximado.
+- No necesita la bola. Tiempo añadido: despreciable (se genera con el informe).
+- Pruebas: solo con datos sintéticos (`tests/test_won_lost.py`). **Sin medir con datos reales**: falta un partido con puntos revisados. La ventana de 2,0 a 0,5 s es una estimación y se comprobará entonces.

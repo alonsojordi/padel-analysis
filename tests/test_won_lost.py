@@ -44,9 +44,9 @@ def test_only_reviewed_points_with_known_hitter_and_result_count() -> None:
     assert out.reviewed == 5 and out.total == 6 and out.without_position == 1
 
 
-def test_section_is_empty_without_review_and_explains_with_it(tmp_path: Path) -> None:
+def test_page_is_empty_without_review_and_explains_with_it(tmp_path: Path) -> None:
     save_positions(tmp_path, _positions())
-    assert wl.section_html(tmp_path) == ""
+    assert wl.page_html("m", tmp_path, "") is None
     save_points(tmp_path, [Point(10, 30, 0.9, 1.0), Point(40, 60, 0.9, 1.0)])
     review = rv.load_review(tmp_path)
     assert review is not None
@@ -54,7 +54,11 @@ def test_section_is_empty_without_review_and_explains_with_it(tmp_path: Path) ->
         review, 1, {"last_hitter": "J1", "result": "winner", "status": "reviewed"}, 100.0
     )
     rv.save_review(tmp_path, review)
-    html = wl.section_html(tmp_path, {"J1": "Ana"})
+    html = wl.page_html("m", tmp_path, "", {"J1": "Ana"})
+    assert html is not None
     assert "Dónde se ganan" in html and "Ana" in html
-    assert "Faltan 1 por revisar" in html and "Pocos datos" in html
-    assert html.count("<img") == 4
+    assert "Faltan 1 por revisar" in html and "Pocos datos" in html and "aproximado" in html
+    assert html.count("<img") == 2  # J1 winners, plus the pair A winners; no errors
+    assert "Sin datos" in html
+    assert wl.write_page(tmp_path, "m", "", {}) == tmp_path / wl.PAGE_FILE
+    assert (tmp_path / wl.PAGE_FILE).is_file()
