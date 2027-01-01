@@ -76,3 +76,40 @@ def write_map(path: Path, x: FloatArray, y: FloatArray, title: str) -> None:
     if not ok:
         raise OSError("No se pudo crear la imagen")
     path.write_bytes(buf.tobytes())
+
+
+WIN_COLOUR = (70, 160, 60)  # BGR, green: point won with a winning shot
+ERROR_COLOUR = (60, 60, 220)  # BGR, red: point lost with an error
+DOT_RADIUS_PX = 7
+
+
+def render_dots(
+    dots: list[tuple[float, float, bool]], title: str, subtitle: str = ""
+) -> npt.NDArray[np.uint8]:
+    """Court diagram with one dot per point: green (``True``) or red (``False``), at (x, y) m."""
+    img = _canvas()
+    for a, b in LINES.values():
+        thick = 2 if a[1] == b[1] == 10.0 else 1
+        cv2.line(img, _px(*a), _px(*b), LINE_COLOUR, thick, cv2.LINE_AA)
+    for x, y, good in dots:
+        centre = _px(min(max(x, 0.0), WIDTH), min(max(y, 0.0), LENGTH))
+        cv2.circle(
+            img, centre, DOT_RADIUS_PX, WIN_COLOUR if good else ERROR_COLOUR, -1, cv2.LINE_AA
+        )
+        cv2.circle(img, centre, DOT_RADIUS_PX, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(
+        img, title, (MARGIN_PX, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (60, 60, 60), 1, cv2.LINE_AA
+    )
+    if subtitle:
+        h = img.shape[0]
+        cv2.putText(
+            img,
+            subtitle,
+            (MARGIN_PX, h - 8),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (60, 60, 60),
+            1,
+            cv2.LINE_AA,
+        )
+    return img
